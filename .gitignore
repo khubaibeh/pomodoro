@@ -1,0 +1,8 @@
+node_modules
+dist
+release
+research
+*.log
+*.local
+plan.md
+prd.html
