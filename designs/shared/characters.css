@@ -1,0 +1,15 @@
+﻿.sprite{display:inline-block;flex:none;position:relative;width:var(--sprite-size,96px);aspect-ratio:1;vertical-align:middle;overflow:hidden;isolation:isolate;pointer-events:none}
+.sprite svg.smooth{display:block;width:100%;height:100%;overflow:visible}
+.dark .smooth .dream path{stroke:var(--text-3)}
+.buddy-card .sprite{--sprite-size:56px;grid-row:span 2}
+.stage-buddy .sprite{--sprite-size:84px}
+.room-stage .sprite{--sprite-size:168px}
+.review .sprite{--sprite-size:112px}
+.pet .sprite{--sprite-size:64px}
+.mini .sprite{--sprite-size:60px;margin:0 -6px}
+.widget .sprite{--sprite-size:44px;margin:-6px -4px -6px -6px}
+.empty .sprite{--sprite-size:120px;margin-bottom:-6px}
+.phone-buddy .sprite{--sprite-size:60px;margin:-10px -6px}
+.done-banner .sprite{--sprite-size:80px;grid-row:span 2;margin:-8px 0}
+.dialog .sprite{--sprite-size:128px;margin:-12px auto 0;display:block}
+@media(max-height:560px){.phone-buddy .sprite{--sprite-size:40px}}

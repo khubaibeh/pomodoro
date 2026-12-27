@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="frame" content="width=1240, height=1560">
+<title>0.2 Tokens</title>
+<link rel="stylesheet" href="../shared/system.css">
+<link rel="stylesheet" href="../shared/board.css">
+</head>
+<body class="board">
+<main class="sheet-page">
+<header class="sheet-head"><div><span class="overline">Design system</span><h1>Tokens</h1><p>One set of values drives every screen. Coral means focus time. Mint means rest. Everything else stays warm and neutral so the timer and the task lead.</p></div><div class="btn-row"><button id="theme" type="button" class="btn outline"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>Dark mode</button></div></header>
+<div class="spec-grid">
+<section class="spec full"><h2>Neutrals</h2><p>Warm paper surfaces. Text uses three steps of contrast.</p><div class="swatches"><div class="swatch" data-token="--bg"><i></i><b>bg</b><code></code></div><div class="swatch" data-token="--surface"><i></i><b>surface</b><code></code></div><div class="swatch" data-token="--surface-sunken"><i></i><b>surface-sunken</b><code></code></div><div class="swatch" data-token="--surface-hover"><i></i><b>surface-hover</b><code></code></div><div class="swatch" data-token="--line"><i></i><b>line</b><code></code></div><div class="swatch" data-token="--line-strong"><i></i><b>line-strong</b><code></code></div><div class="swatch" data-token="--text"><i></i><b>text</b><code></code></div><div class="swatch" data-token="--text-2"><i></i><b>text-2</b><code></code></div><div class="swatch" data-token="--text-3"><i></i><b>text-3</b><code></code></div></div></section>
+<section class="spec"><h2>Focus</h2><p>Ring fill, primary focus actions and focus text.</p><div class="swatches"><div class="swatch" data-token="--accent"><i></i><b>accent</b><code></code></div><div class="swatch" data-token="--accent-text"><i></i><b>accent-text</b><code></code></div><div class="swatch" data-token="--accent-fill"><i></i><b>accent-fill</b><code></code></div><div class="swatch" data-token="--accent-track"><i></i><b>accent-track</b><code></code></div><div class="swatch" data-token="--accent-soft"><i></i><b>accent-soft</b><code></code></div></div></section>
+<section class="spec"><h2>Rest</h2><p>Breaks only. Never used for general success.</p><div class="swatches"><div class="swatch" data-token="--rest"><i></i><b>rest</b><code></code></div><div class="swatch" data-token="--rest-text"><i></i><b>rest-text</b><code></code></div><div class="swatch" data-token="--rest-fill"><i></i><b>rest-fill</b><code></code></div><div class="swatch" data-token="--rest-track"><i></i><b>rest-track</b><code></code></div><div class="swatch" data-token="--rest-soft"><i></i><b>rest-soft</b><code></code></div></div></section>
+<section class="spec"><h2>Status and stars</h2><p>Status always pairs with a word or icon.</p><div class="swatches"><div class="swatch" data-token="--success"><i></i><b>success</b><code></code></div><div class="swatch" data-token="--warning"><i></i><b>warning</b><code></code></div><div class="swatch" data-token="--danger"><i></i><b>danger</b><code></code></div><div class="swatch" data-token="--info"><i></i><b>info</b><code></code></div><div class="swatch" data-token="--star"><i></i><b>star</b><code></code></div><div class="swatch" data-token="--star-empty"><i></i><b>star-empty</b><code></code></div></div></section>
+<section class="spec"><h2>Projects</h2><p>A small square before the project name.</p><div class="swatches"><div class="swatch" data-token="--tag-podcast"><i></i><b>tag-podcast</b><code></code></div><div class="swatch" data-token="--tag-studio"><i></i><b>tag-studio</b><code></code></div><div class="swatch" data-token="--tag-personal"><i></i><b>tag-personal</b><code></code></div><div class="swatch" data-token="--tag-other"><i></i><b>tag-other</b><code></code></div></div></section>
+<section class="spec"><h2>Type</h2><p>Inter Variable with tabular numbers. Weights 430, 520, 600 and 680.</p>
+<div class="type-row"><code>text-4xl · 44</code><span style="font-size:var(--text-4xl);font-weight:var(--weight-semibold);letter-spacing:var(--tracking-tight);white-space:nowrap">Focus time</span><code>Price, hero numbers</code></div>
+<div class="type-row"><code>text-3xl · 32</code><span style="font-size:var(--text-3xl);font-weight:var(--weight-semibold);letter-spacing:var(--tracking-tight);white-space:nowrap">Focus time</span><code>Hero stats, sheet titles</code></div>
+<div class="type-row"><code>text-2xl · 24</code><span style="font-size:var(--text-2xl);font-weight:var(--weight-semibold);letter-spacing:var(--tracking-tight);white-space:nowrap">Focus time</span><code>Page titles</code></div>
+<div class="type-row"><code>text-xl · 20</code><span style="font-size:var(--text-xl);font-weight:var(--weight-semibold);letter-spacing:inherit;white-space:nowrap">Focus time</span><code>Stat values, phone titles</code></div>
+<div class="type-row"><code>text-lg · 16</code><span style="font-size:var(--text-lg);font-weight:var(--weight-semibold);letter-spacing:inherit;white-space:nowrap">Focus time</span><code>Panel and dialog titles</code></div>
+<div class="type-row"><code>text-md · 14</code><span style="font-size:var(--text-md);font-weight:var(--weight-regular);letter-spacing:inherit;white-space:nowrap">Focus time</span><code>Body, list titles</code></div>
+<div class="type-row"><code>text-sm · 13</code><span style="font-size:var(--text-sm);font-weight:var(--weight-regular);letter-spacing:inherit;white-space:nowrap">Focus time</span><code>Buttons, navigation, rows</code></div>
+<div class="type-row"><code>text-xs · 12</code><span style="font-size:var(--text-xs);font-weight:var(--weight-regular);letter-spacing:inherit;white-space:nowrap">Focus time</span><code>Meta, labels, badges</code></div>
+<div class="type-row"><code>text-2xs · 11</code><span style="font-size:var(--text-2xs);font-weight:var(--weight-regular);letter-spacing:inherit;white-space:nowrap">Focus time</span><code>Overlines, chart axes</code></div>
+<div class="type-row"><code>dial · ring × 0.2</code><span style="font-size:44px;font-weight:500;letter-spacing:-.045em;line-height:1">24:59</span><code>Timer face</code></div>
+</section>
+<section class="spec"><h2>Space</h2><p>A 4 px base. Pages use 36 px gutters, panels 24, cards 20.</p>
+<div class="scale"><div><code>space-1 · 4</code><i style="width:12px"></i></div><div><code>space-2 · 8</code><i style="width:24px"></i></div><div><code>space-3 · 12</code><i style="width:36px"></i></div><div><code>space-4 · 16</code><i style="width:48px"></i></div><div><code>space-5 · 20</code><i style="width:60px"></i></div><div><code>space-6 · 24</code><i style="width:72px"></i></div><div><code>space-8 · 32</code><i style="width:96px"></i></div><div><code>space-10 · 40</code><i style="width:120px"></i></div><div><code>space-12 · 48</code><i style="width:144px"></i></div><div><code>space-16 · 64</code><i style="width:192px"></i></div></div>
+<h2 style="margin-top:var(--space-8)">Radius</h2><p>Small parts get small corners.</p>
+<div class="radii"><div><i style="border-radius:var(--radius-xs)"></i>xs · 4</div><div><i style="border-radius:var(--radius-sm)"></i>sm · 6</div><div><i style="border-radius:var(--radius-md)"></i>md · 8</div><div><i style="border-radius:var(--radius-lg)"></i>lg · 12</div><div><i style="border-radius:var(--radius-xl)"></i>xl · 16</div><div><i style="border-radius:var(--radius-2xl)"></i>2xl · 24</div></div>
+</section>
+<section class="spec"><h2>Elevation</h2><p>Cards, floating panels and dialogs.</p>
+<div class="shadows"><div style="box-shadow:var(--shadow-1)">shadow-1</div><div style="box-shadow:var(--shadow-2)">shadow-2</div><div style="box-shadow:var(--shadow-3)">shadow-3</div></div>
+</section>
+<section class="spec"><h2>Controls</h2><p>Heights 28, 36, 44 and 52. Phone touch targets start at 44.</p>
+<div class="demo-row"><button type="button" class="btn sm">Small</button><button type="button" class="btn ">Medium</button><button type="button" class="btn lg">Large</button><button type="button" class="btn xl">Extra large</button></div>
+</section>
+</div>
+</main>
+<script src="../shared/sheet.js"></script>
+</body>
+</html>

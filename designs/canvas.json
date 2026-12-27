@@ -1,0 +1,214 @@
+{
+  "column": [
+    {
+      "row": [
+        "system/map.html",
+        "system/tokens.html",
+        "system/components.html"
+      ],
+      "gap": 96
+    },
+    {
+      "row": [
+        "session/overview.html",
+        "session/demo.html",
+        {
+          "column": [
+            "session/ready.html",
+            "session/first-run.html"
+          ],
+          "gap": 72
+        },
+        "session/choose-task.html",
+        "session/focus.html",
+        "session/controls.html",
+        "session/paused.html",
+        {
+          "column": [
+            "session/review.html",
+            "session/review-early.html"
+          ],
+          "gap": 72
+        },
+        {
+          "column": [
+            "session/break.html",
+            "session/long-break.html"
+          ],
+          "gap": 72
+        },
+        "session/break-over.html"
+      ],
+      "gap": 72
+    },
+    {
+      "row": [
+        "setup/overview.html",
+        {
+          "column": [
+            "setup/modes.html",
+            "setup/flow-mode.html"
+          ],
+          "gap": 72
+        },
+        "setup/presets.html",
+        {
+          "column": [
+            "setup/custom.html",
+            "setup/custom-error.html"
+          ],
+          "gap": 72
+        },
+        "setup/sound.html",
+        "setup/protection.html"
+      ],
+      "gap": 72
+    },
+    {
+      "row": [
+        "planning/overview.html",
+        {
+          "column": [
+            "planning/today.html",
+            "planning/today-empty.html"
+          ],
+          "gap": 72
+        },
+        "planning/all-done.html",
+        "planning/task.html",
+        {
+          "column": [
+            "planning/new-task.html",
+            "planning/new-task-error.html"
+          ],
+          "gap": 72
+        },
+        "planning/habits.html"
+      ],
+      "gap": 72
+    },
+    {
+      "row": [
+        "history/overview.html",
+        {
+          "column": [
+            "history/log.html",
+            "history/log-empty.html"
+          ],
+          "gap": 72
+        },
+        {
+          "column": [
+            "history/details.html",
+            "history/delete.html"
+          ],
+          "gap": 72
+        },
+        "history/edit-time.html",
+        {
+          "column": [
+            "history/add-time.html",
+            "history/overlap.html"
+          ],
+          "gap": 72
+        },
+        {
+          "column": [
+            "history/week.html",
+            "history/month.html"
+          ],
+          "gap": 72
+        },
+        "history/projects.html"
+      ],
+      "gap": 72
+    },
+    {
+      "row": [
+        "companion/overview.html",
+        {
+          "column": [
+            "companion/room.html",
+            "companion/unlocked.html"
+          ],
+          "gap": 72
+        },
+        "companion/characters.html"
+      ],
+      "gap": 72
+    },
+    {
+      "row": [
+        "settings/overview.html",
+        {
+          "column": [
+            "settings/settings.html",
+            "settings/dark.html"
+          ],
+          "gap": 72
+        },
+        {
+          "column": [
+            "settings/pair.html",
+            "settings/paired.html"
+          ],
+          "gap": 72
+        },
+        {
+          "column": [
+            "settings/unlock.html",
+            "settings/owned.html"
+          ],
+          "gap": 72
+        }
+      ],
+      "gap": 72
+    },
+    {
+      "row": [
+        "android/overview.html",
+        "android/demo.html",
+        "android/focus.html",
+        "android/review.html",
+        "android/break.html",
+        "android/today.html",
+        "android/log.html",
+        "android/blocked.html",
+        "android/alarm.html",
+        "android/sync.html"
+      ],
+      "gap": 48
+    },
+    {
+      "row": [
+        "surfaces/overview.html",
+        {
+          "column": [
+            "surfaces/mini-ready.html",
+            "surfaces/mini-focus.html",
+            "surfaces/mini-paused.html",
+            "surfaces/mini-break.html",
+            "surfaces/mini-done.html"
+          ],
+          "gap": 56
+        },
+        {
+          "column": [
+            "surfaces/widget.html",
+            "surfaces/widget-idle.html"
+          ],
+          "gap": 56
+        },
+        {
+          "column": [
+            "surfaces/notification.html",
+            "surfaces/notification-break.html"
+          ],
+          "gap": 56
+        }
+      ],
+      "gap": 72
+    }
+  ],
+  "gap": 200
+}

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="frame" content="width=1240, height=820">
+<title>5.3 Characters</title>
+<link rel="stylesheet" href="../shared/system.css">
+<link rel="stylesheet" href="../shared/board.css">
+<link rel="stylesheet" href="../shared/smooth.css">
+<script src="../shared/characters.js"></script>
+<script src="../shared/smooth.js"></script>
+</head>
+<body class="board gallery">
+<header class="sheet-head"><div><span class="overline">Companion</span><h1>Characters</h1><p>Three characters, six poses each. Select any cell to play its transitions frame by frame.</p></div><div class="btn-row"><button id="theme" class="btn outline">Dark mode</button><button id="motionToggle" class="btn primary">Pause all</button></div></header>
+<table><thead></thead><tbody></tbody></table>
+<dialog><h2></h2><div class="pose-list" role="group" aria-label="Pose"></div><div class="stage"></div><input type="range" aria-label="Animation position" min="0" max="1000"><div class="playback"><button data-playback class="btn primary">Pause</button><button data-slow class="btn outline">Slow motion</button><button class="btn ghost">Close</button></div></dialog>
+<script src="../shared/motion.js"></script>
+<script src="../shared/gallery.js"></script>
+</body>
+</html>
