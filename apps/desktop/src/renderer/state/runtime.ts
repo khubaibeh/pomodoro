@@ -1,6 +1,6 @@
-import type { BlockedHit } from "@pomodoro/core/blocking";
 import { frozenClock } from "@pomodoro/core/clock";
 import type { Envelope } from "@pomodoro/core/intent";
+import type { Watcher } from "@pomodoro/core/status";
 import {
   Cause,
   Clock,
@@ -16,12 +16,12 @@ import {
 } from "effect";
 import type {
   CompanionApi,
+  SessionHit,
   ShellCommand,
-  ShellNotice,
   Snapshot,
   Unsubscribe,
 } from "../../preload/api.ts";
-import type { SoundPort } from "../audio/sound.ts";
+import { Sound } from "../audio/sound.ts";
 
 export class IpcError extends Schema.TaggedError<IpcError, { readonly brand: unique symbol }>()(
   "IpcError",
@@ -37,7 +37,7 @@ export interface CompanionClient {
   readonly setOpenAtLogin: (on: boolean) => Effect.Effect<boolean, IpcError>;
   readonly saveCsv: (text: string) => Effect.Effect<boolean, IpcError>;
   readonly send: (envelope: Envelope) => Effect.Effect<void>;
-  readonly notify: (notice: ShellNotice) => Effect.Effect<void>;
+  readonly protection: Effect.Effect<Watcher, IpcError>;
   readonly openMini: Effect.Effect<void>;
   readonly closeMini: Effect.Effect<void>;
   readonly showReview: Effect.Effect<void>;
@@ -45,14 +45,13 @@ export interface CompanionClient {
   readonly clearData: Effect.Effect<void>;
   readonly changes: Stream.Stream<Snapshot>;
   readonly commands: Stream.Stream<ShellCommand>;
-  readonly blocked: Stream.Stream<BlockedHit>;
+  readonly blocked: Stream.Stream<SessionHit>;
+  readonly watcher: Stream.Stream<Watcher>;
 }
 
 export class Companion extends Context.Service<Companion, CompanionClient>()(
   "renderer/Companion",
 ) {}
-
-export class Sound extends Context.Service<Sound, SoundPort>()("renderer/Sound") {}
 
 export type RendererServices = Companion | Sound;
 
@@ -73,7 +72,7 @@ const clientOf = (api: CompanionApi): CompanionClient => ({
   setOpenAtLogin: (on) => call("setOpenAtLogin", () => api.setOpenAtLogin(on)),
   saveCsv: (text) => call("saveCsv", () => api.saveCsv(text)),
   send: (envelope) => Effect.sync(() => api.send(envelope)),
-  notify: (notice) => Effect.sync(() => api.notify(notice)),
+  protection: call("getProtection", api.getProtection),
   openMini: Effect.sync(api.openMini),
   closeMini: Effect.sync(api.closeMini),
   showReview: Effect.sync(api.showReview),
@@ -82,6 +81,7 @@ const clientOf = (api: CompanionApi): CompanionClient => ({
   changes: listen(api.onStateChange),
   commands: listen(api.onCommand),
   blocked: listen(api.onBlocked),
+  watcher: listen(api.onProtection),
 });
 
 const textOf = (message: unknown) =>
@@ -113,10 +113,10 @@ const clockLayer = (fixedNow: number | undefined) =>
         Effect.clockWith((clock) => Effect.succeed(frozenClock(clock, fixedNow))),
       );
 
-export const rendererLayer = (api: CompanionApi, sound: SoundPort) =>
+export const rendererLayer = (api: CompanionApi, sound: Layer.Layer<Sound>) =>
   Layer.mergeAll(
     Layer.succeed(Companion, clientOf(api)),
-    Layer.succeed(Sound, sound),
+    sound,
     Logger.layer([forwardLogger(api)], { mergeWithExisting: true }),
     clockLayer(api.fixedNow),
   );

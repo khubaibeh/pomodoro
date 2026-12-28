@@ -1,4 +1,3 @@
-import type { BlockedHit } from "@pomodoro/core/blocking";
 import {
   type RoomItem,
   type Scene,
@@ -41,9 +40,16 @@ import {
   type SoundMix,
   type StepId,
   type TaskId,
-  Timer,
   initialState,
 } from "@pomodoro/core/model";
+import { modeTraits } from "@pomodoro/core/modes";
+import { displayPhase, phaseLabel } from "@pomodoro/core/phase";
+import {
+  type Storage,
+  type Watcher,
+  Storage as StorageCase,
+  Watcher as WatcherCase,
+} from "@pomodoro/core/status";
 import { type PresetDraft } from "@pomodoro/core/presets";
 import { type TaskDraft } from "@pomodoro/core/tasks";
 import {
@@ -51,18 +57,33 @@ import {
   type IntentName,
   type IntentOutput,
   type SettingsPatch,
-  intents,
-  settleFor,
+  runIntent,
 } from "@pomodoro/core/intent";
 import * as Engine from "@pomodoro/core/timer";
-import { Clock, Effect, type Fiber, ManagedRuntime, Result, Stream } from "effect";
-import type { CompanionApi, ShellCommand, Snapshot, Unsubscribe } from "../../preload/api.ts";
-import type { SoundChannel, SoundPort } from "../audio/sound.ts";
+import {
+  Clock,
+  Context,
+  Data,
+  Effect,
+  type Fiber,
+  Layer,
+  Result,
+  type Scope,
+  Stream,
+} from "effect";
+import type {
+  CompanionApi,
+  SessionHit,
+  ShellCommand,
+  Snapshot,
+  Unsubscribe,
+} from "../../preload/api.ts";
+import { type SoundChannel, type SoundScene, Sound } from "../audio/sound.ts";
 import {
   Companion,
+  type CompanionClient,
   type IpcError,
   type RendererServices,
-  Sound,
   rendererLayer,
 } from "./runtime.ts";
 
@@ -75,26 +96,62 @@ const fastTickMs = 250;
 const nextTickMs = (state: AppState, now: number) =>
   Engine.speed(state) > 1 ? fastTickMs : 1005 - (Engine.elapsed(state, now) % 1000);
 
-const silence: SoundPort = {
-  sync: () => undefined,
-  preview: () => undefined,
-  chime: () => undefined,
-  dispose: () => undefined,
+const channelPreviewMs = 2500;
+
+const listen = <A, E>(stream: Stream.Stream<A, E>, handle: (value: A) => void) =>
+  Stream.runForEach(stream, (value) => Effect.sync(() => handle(value))).pipe(
+    Effect.forkScoped({ startImmediately: true }),
+  );
+
+export type Preview = Data.TaggedEnum<{
+  None: {};
+  Mix: { readonly mix: SoundMix };
+  Channel: { readonly channel: SoundChannel; readonly until: number };
+}>;
+
+export const Preview = Data.taggedEnum<Preview>();
+
+export type CsvExport = Data.TaggedEnum<{
+  Idle: {};
+  Saving: {};
+  Saved: {};
+  Cancelled: {};
+  Failed: {};
+}>;
+
+export const CsvExport = Data.taggedEnum<CsvExport>();
+
+const sceneOf = (state: AppState, preview: Preview): SoundScene => {
+  const mix = Preview.$is("Mix")(preview) ? preview.mix : state.settings.mix;
+  return {
+    playing:
+      Engine.isRunning(state) &&
+      (Engine.currentPhase(state) === "Focus" || !state.settings.soundFocusOnly),
+    mix,
+    solo: Preview.$is("Channel")(preview)
+      ? { channel: preview.channel, volume: mix[preview.channel] }
+      : undefined,
+  };
 };
 
 class AppStore {
   #state = $state.raw<AppState>(initialState);
-  #now = $state(Date.now());
+  #now = $state(0);
   #today = $derived(startOfDay(this.#now));
   #room = $derived(roomProgress(this.#state));
-  #runtime: ManagedRuntime.ManagedRuntime<RendererServices, never> | undefined;
+  #display = $derived(displayPhase(this.#state));
+  #context: Context.Context<RendererServices> | undefined;
   #role: WindowRole = "main";
   #revision = 0;
   #ticker: Fiber.Fiber<void> | undefined;
-  #blocked = $state<BlockedHit | undefined>();
+  #previewEnd: Fiber.Fiber<void> | undefined;
+  #blocked = $state.raw<SessionHit | undefined>();
   #openAtLogin = $state(false);
+  #storage = $state.raw<Storage>(StorageCase.cases.Writable.make({}));
+  #protection = $state.raw<Watcher>(WatcherCase.cases.Off.make({}));
+  #preview = $state.raw<Preview>(Preview.None());
+  #csvExport = $state.raw<CsvExport>(CsvExport.Idle());
   #reviewListeners = new Set<() => void>();
-  #preview: SoundMix | undefined;
 
   get state(): AppState {
     return this.#state;
@@ -142,8 +199,56 @@ class AppStore {
     return this.#state.round;
   }
 
-  get notice() {
-    return this.#state.notice;
+  get notice(): "BreakOver" | null {
+    return Engine.isBreakOver(this.#state) ? "BreakOver" : null;
+  }
+
+  get display() {
+    return this.#display;
+  }
+
+  get phaseLabel() {
+    return phaseLabel(this.#display);
+  }
+
+  get isAwaitingReview() {
+    return Engine.isAwaitingReview(this.#state);
+  }
+
+  get isBreakOver() {
+    return Engine.isBreakOver(this.#state);
+  }
+
+  get traits() {
+    return modeTraits[this.#state.mode];
+  }
+
+  get canSkip() {
+    return Engine.canSkip(this.#state);
+  }
+
+  get nextOnSkip() {
+    return Engine.nextOnSkip(this.#state);
+  }
+
+  get plan() {
+    return Engine.currentPlan(this.#state);
+  }
+
+  get storage() {
+    return this.#storage;
+  }
+
+  get protection() {
+    return this.#protection;
+  }
+
+  get preview() {
+    return this.#preview;
+  }
+
+  get csvExport() {
+    return this.#csvExport;
   }
 
   get timer() {
@@ -195,8 +300,10 @@ class AppStore {
   }
 
   get liveSince(): number | undefined {
-    const timer = this.#state.timer;
-    return Timer.guards.Running(timer) && timer.phase === "Focus" ? timer.startedAt : undefined;
+    const timer = Engine.activeTimer(this.#state);
+    return timer && Engine.isRunning(this.#state) && timer.phase === "Focus"
+      ? timer.startedAt
+      : undefined;
   }
 
   get total() {
@@ -222,7 +329,8 @@ class AppStore {
   }
 
   get review(): SessionRecord | undefined {
-    return this.#state.log.find((row) => row.id === this.#state.review);
+    const id = Engine.reviewId(this.#state);
+    return id === undefined ? undefined : this.#state.log.find((row) => row.id === id);
   }
 
   get todayMs() {
@@ -269,8 +377,11 @@ class AppStore {
     return upcomingItems(this.room.stage);
   }
 
-  get blocked() {
-    return this.#blocked;
+  get blocked(): SessionHit | undefined {
+    const hit = this.#blocked;
+    return hit !== undefined && Engine.activeTimer(this.#state)?.startedAt === hit.startedAt
+      ? hit
+      : undefined;
   }
 
   get openAtLogin() {
@@ -324,7 +435,9 @@ class AppStore {
   };
 
   readonly toggle = () => {
-    this.#dispatch("toggle", null);
+    if (Engine.isRunning(this.#state)) this.pause();
+    else if (Engine.isPaused(this.#state)) this.resume();
+    else if (!Engine.isAwaitingReview(this.#state)) this.startFocus();
   };
 
   readonly addTime = (minutes = 5) => {
@@ -341,6 +454,10 @@ class AppStore {
 
   readonly saveReview = (stars: number, note: string) => {
     this.#dispatch("saveReview", { stars, note });
+  };
+
+  readonly discardReview = () => {
+    this.#dispatch("discardReview", null);
   };
 
   readonly dismissNotice = () => {
@@ -424,6 +541,7 @@ class AppStore {
   };
 
   readonly updateSettings = (patch: SettingsPatch) => {
+    if (Preview.$is("Mix")(this.#preview)) this.#preview = Preview.None();
     this.#dispatch("updateSettings", patch);
   };
 
@@ -440,18 +558,26 @@ class AppStore {
   };
 
   readonly previewSound = (channel: SoundChannel) => {
-    const volume = this.#state.settings.mix[channel];
-    this.#do(Effect.map(Effect.service(Sound), (sound) => sound.preview(channel, volume)));
-  };
-
-  readonly previewMix = (mix: SoundMix) => {
-    this.#preview = mix;
+    this.#previewEnd?.interruptUnsafe();
+    this.#preview = Preview.Channel({ channel, until: this.#time() + channelPreviewMs });
+    this.#previewEnd = this.#fork(
+      Effect.sleep(channelPreviewMs).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            this.#previewEnd = undefined;
+            this.#preview = Preview.None();
+            this.#syncSound();
+          }),
+        ),
+      ),
+    );
     this.#syncSound();
   };
 
-  readonly endPreview = () => {
-    if (this.#preview === undefined) return;
-    this.#preview = undefined;
+  readonly previewMix = (mix: SoundMix) => {
+    this.#previewEnd?.interruptUnsafe();
+    this.#previewEnd = undefined;
+    this.#preview = Preview.Mix({ mix });
     this.#syncSound();
   };
 
@@ -459,22 +585,45 @@ class AppStore {
     this.#blocked = undefined;
   };
 
-  readonly exportCsv = async () => {
+  readonly exportCsv = () => {
+    if (CsvExport.$is("Saving")(this.#csvExport)) return;
     const text = toCsv(this.#state);
-    return this.#ask(
-      Effect.flatMap(Effect.service(Companion), (client) => client.saveCsv(text)),
-      false,
+    this.#csvExport = CsvExport.Saving();
+    this.#fork(
+      Effect.flatMap(Effect.service(Companion), (client) => client.saveCsv(text)).pipe(
+        Effect.map((saved) => (saved ? CsvExport.Saved() : CsvExport.Cancelled())),
+        Effect.catchTag("IpcError", (error) =>
+          Effect.logError("Could not export the CSV file", error).pipe(
+            Effect.as(CsvExport.Failed()),
+          ),
+        ),
+        Effect.map((done) => {
+          this.#csvExport = done;
+        }),
+      ),
     );
+  };
+
+  readonly clearCsvExport = () => {
+    this.#csvExport = CsvExport.Idle();
   };
 
   readonly clearAllData = () => {
     this.#do(Effect.flatMap(Effect.service(Companion), (client) => client.clearData));
   };
 
-  readonly setOpenAtLogin = async (on: boolean) => {
-    this.#openAtLogin = await this.#ask(
-      Effect.flatMap(Effect.service(Companion), (client) => client.setOpenAtLogin(on)),
-      this.#openAtLogin,
+  readonly setOpenAtLogin = (on: boolean) => {
+    this.#fork(
+      Effect.flatMap(Effect.service(Companion), (client) => client.setOpenAtLogin(on)).pipe(
+        Effect.catchTag("IpcError", (error) =>
+          Effect.logError("Could not change open at login", error).pipe(
+            Effect.as(this.#openAtLogin),
+          ),
+        ),
+        Effect.map((actual) => {
+          this.#openAtLogin = actual;
+        }),
+      ),
     );
   };
 
@@ -501,91 +650,97 @@ class AppStore {
     this.#do(Effect.flatMap(Effect.service(Companion), (client) => client.setAlwaysOnTop(onTop)));
   };
 
-  readonly runFork = <A, E>(
-    effect: Effect.Effect<A, E, RendererServices>,
-  ): Fiber.Fiber<A, E> | undefined => this.#runtime?.runFork(effect);
+  readonly runFork = <A>(effect: Effect.Effect<A>): Fiber.Fiber<A> | undefined =>
+    this.#fork(effect);
 
-  readonly connect = async (api: CompanionApi, role: WindowRole, sound: SoundPort = silence) => {
-    const runtime = ManagedRuntime.make(rendererLayer(api, sound));
-    this.#runtime = runtime;
-    this.#role = role;
-    const listening = runtime.runFork(
-      Effect.flatMap(Effect.service(Companion), (client) =>
-        Effect.all(
-          [
-            Stream.runForEach(client.changes, (snapshot) =>
-              Effect.sync(() => this.#receive(snapshot)),
-            ),
-            Stream.runForEach(client.blocked, (hit) =>
-              Effect.sync(() => {
-                this.#blocked = hit;
-              }),
-            ),
-            role === "main"
-              ? Stream.runForEach(client.commands, (command) =>
-                  Effect.sync(() => this.#command(command)),
-                )
-              : Effect.void,
-          ],
-          { concurrency: "unbounded", discard: true },
+  readonly connect = (
+    api: CompanionApi,
+    role: WindowRole,
+    sound: Layer.Layer<Sound> = Sound.silent,
+  ): Effect.Effect<void, IpcError, Scope.Scope> =>
+    Layer.build(rendererLayer(api, sound)).pipe(
+      Effect.tap((context) =>
+        Effect.acquireRelease(
+          Effect.sync(() => this.#attach(context, role)),
+          () => Effect.sync(() => this.#detach()),
         ),
       ),
+      Effect.map((context) => ({ context, client: Context.get(context, Companion) })),
+      Effect.tap(({ client }) => this.#listen(client, role)),
+      Effect.flatMap(({ context, client }) =>
+        this.#load(client).pipe(Effect.provideContext(context)),
+      ),
     );
-    const opened = await runtime.runPromise(
-      Effect.flatMap(Effect.service(Companion), (client) =>
-        Effect.all([client.snapshot, client.openAtLogin]),
-      ).pipe(Effect.withLogSpan("connect")),
-    );
-    const [snapshot, openAtLogin] = opened;
-    this.#state = snapshot.state;
-    this.#revision = snapshot.revision;
-    this.#openAtLogin = openAtLogin;
-    this.#dispatch("settle", null);
-    return () => {
-      listening.interruptUnsafe();
-      this.#stop();
-      this.#runtime = undefined;
-      void runtime.dispose();
-    };
-  };
 
-  readonly #command = (command: ShellCommand) => {
-    if (command.kind === "start") this.#dispatch("startFocus", null);
-    else if (command.kind === "toggle") this.toggle();
-    else if (command.kind === "skip") this.skip();
-    else if (command.kind === "review") for (const listener of this.#reviewListeners) listener();
-    else if (command.kind === "settle") this.#dispatch("settle", null);
-    else this.#dispatch("pauseFocus", command.at);
-  };
-
-  #do(effect: Effect.Effect<void, never, RendererServices>) {
-    this.#runtime?.runSync(effect);
+  #attach(context: Context.Context<RendererServices>, role: WindowRole) {
+    this.#context = context;
+    this.#role = role;
   }
 
-  async #ask<A>(effect: Effect.Effect<A, IpcError, RendererServices>, fallback: A) {
-    const runtime = this.#runtime;
-    if (!runtime) return fallback;
-    return runtime.runPromise(
-      effect.pipe(
-        Effect.catchTag("IpcError", (error) =>
-          Effect.logError("A call to the app failed", error).pipe(
-            Effect.annotateLogs({ call: error.call }),
-            Effect.as(fallback),
-          ),
-        ),
-      ),
+  #detach() {
+    this.#stop();
+    this.#previewEnd?.interruptUnsafe();
+    this.#previewEnd = undefined;
+    this.#context = undefined;
+  }
+
+  #listen(client: CompanionClient, role: WindowRole) {
+    return Effect.all(
+      [
+        listen(client.changes, (snapshot) => this.#receive(snapshot)),
+        listen(client.blocked, (hit) => {
+          this.#blocked = hit;
+        }),
+        listen(client.watcher, (watcher) => {
+          this.#protection = watcher;
+        }),
+        role === "main"
+          ? listen(client.commands, (command) => this.#command(command))
+          : Effect.void,
+      ],
+      { discard: true },
     );
+  }
+
+  #load(client: CompanionClient) {
+    return Effect.all([
+      client.snapshot,
+      client.openAtLogin,
+      client.protection,
+      Clock.currentTimeMillis,
+    ]).pipe(
+      Effect.withLogSpan("connect"),
+      Effect.map(([snapshot, openAtLogin, protection, now]) => {
+        this.#openAtLogin = openAtLogin;
+        this.#protection = protection;
+        this.#receive(snapshot, now);
+      }),
+    );
+  }
+
+  readonly #command = (command: ShellCommand) => {
+    if (command.kind === "chime")
+      this.#do(Effect.flatMap(Effect.service(Sound), (sound) => sound.chime));
+    else for (const listener of this.#reviewListeners) listener();
+  };
+
+  #fork<A>(effect: Effect.Effect<A, never, RendererServices>): Fiber.Fiber<A> | undefined {
+    return this.#context ? Effect.runForkWith(this.#context)(effect) : undefined;
+  }
+
+  #do(effect: Effect.Effect<void, never, RendererServices>) {
+    if (this.#context) Effect.runSyncWith(this.#context)(effect);
   }
 
   #time() {
-    return this.#runtime ? this.#runtime.runSync(Clock.currentTimeMillis) : Date.now();
+    return this.#context ? Effect.runSyncWith(this.#context)(Clock.currentTimeMillis) : this.#now;
   }
 
-  #receive(snapshot: Snapshot) {
-    this.#preview = undefined;
+  #receive(snapshot: Snapshot, now = this.#time()) {
     this.#state = snapshot.state;
     this.#revision = snapshot.revision;
-    this.#now = this.#time();
+    this.#storage = snapshot.storage;
+    this.#now = now;
     this.#schedule();
   }
 
@@ -599,19 +754,13 @@ class AppStore {
         return id;
       },
     };
-    this.#preview = undefined;
-    const before = this.#state;
-    const definition = intents[name];
-    const output = definition.run(before, env, input);
-    const changed = definition.next(output, before);
-    const next = settleFor(this.#role, changed, env);
+    const ran = runIntent(this.#state, name, input, env);
     this.#now = env.now;
-    if (next !== changed) this.#announce(changed, next);
-    if (next !== before) {
-      this.#state = next;
+    if (ran.next !== ran.settled) {
       const envelope = {
         name,
         input: $state.snapshot(input),
+        expect: ran.expect,
         now: env.now,
         ids,
         revision: this.#revision,
@@ -619,30 +768,9 @@ class AppStore {
       this.#do(Effect.flatMap(Effect.service(Companion), (client) => client.send(envelope)));
       this.#revision += 1;
     }
+    if (ran.next !== this.#state) this.#state = ran.next;
     this.#schedule();
-    return output;
-  }
-
-  #announce(before: AppState, after: AppState) {
-    const phase = Engine.currentPhase(before);
-    const task = Engine.currentTask(before);
-    const silent = after.settings.quiet;
-    const notice =
-      phase === "Break"
-        ? { title: "Break over", body: "Ready for the next round?", silent }
-        : {
-            title: "Focus complete",
-            body: task
-              ? `${task.name} is done for this round. Time for a break.`
-              : "Time for a break.",
-            silent,
-          };
-    this.#do(
-      Effect.gen(function* () {
-        if (!silent) (yield* Sound).chime();
-        yield* (yield* Companion).notify(notice);
-      }),
-    );
+    return ran.output;
   }
 
   #schedule() {
@@ -652,19 +780,13 @@ class AppStore {
   }
 
   #syncSound() {
-    const state = this.#state;
-    const scene = {
-      playing:
-        Engine.isRunning(state) &&
-        (Engine.currentPhase(state) === "Focus" || !state.settings.soundFocusOnly),
-      mix: this.#preview ?? state.settings.mix,
-    };
-    this.#do(Effect.map(Effect.service(Sound), (sound) => sound.sync(scene)));
+    const scene = sceneOf(this.#state, this.#preview);
+    this.#do(Effect.flatMap(Effect.service(Sound), (sound) => sound.sync(scene)));
   }
 
   #start() {
-    if (this.#ticker !== undefined || !this.#runtime) return;
-    this.#ticker = this.#runtime.runFork(
+    if (this.#ticker !== undefined) return;
+    this.#ticker = this.#fork(
       Effect.sleep(nextTickMs(this.#state, this.#time())).pipe(
         Effect.andThen(Effect.sync(this.#tick)),
       ),
@@ -673,9 +795,7 @@ class AppStore {
 
   readonly #tick = () => {
     this.#ticker = undefined;
-    if (this.#role === "main" && Engine.isDue(this.#state, this.#time()))
-      this.#dispatch("settle", null);
-    else this.#now = this.#time();
+    this.#now = this.#time();
     this.#schedule();
   };
 

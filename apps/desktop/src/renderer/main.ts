@@ -1,11 +1,11 @@
 import { BrowserRuntime } from "@effect/platform-browser";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { mount, unmount } from "svelte";
 import type { CompanionApi } from "../preload/api.ts";
 import "@fontsource-variable/inter";
 import "./global.css";
 import App from "./App.svelte";
-import { makeSoundEngine } from "./audio/sound.ts";
+import { Sound } from "./audio/sound.ts";
 import { app } from "./state/app.svelte.ts";
 
 declare global {
@@ -14,19 +14,23 @@ declare global {
   }
 }
 
+class UnmountError extends Schema.TaggedError<UnmountError, { readonly brand: unique symbol }>()(
+  "UnmountError",
+  { cause: Schema.Defect() },
+) {}
+
 const program = Effect.gen(function* () {
   const role = window.location.hash.startsWith("#/mini") ? "mini" : "main";
-  const sound = yield* Effect.acquireRelease(
-    Effect.sync(() => (role === "main" ? makeSoundEngine() : undefined)),
-    (engine) => Effect.sync(() => engine?.dispose()),
-  );
-  yield* Effect.acquireRelease(
-    Effect.promise(() => app.connect(window.companion, role, sound)),
-    (disconnect) => Effect.sync(disconnect),
-  );
+  yield* app.connect(window.companion, role, role === "main" ? Sound.layer : Sound.silent);
   yield* Effect.acquireRelease(
     Effect.sync(() => mount(App, { target: document.body })),
-    (mounted) => Effect.promise(() => unmount(mounted)),
+    (mounted) =>
+      Effect.tryPromise({
+        try: () => unmount(mounted),
+        catch: (cause) => new UnmountError({ cause }),
+      }).pipe(
+        Effect.catchTag("UnmountError", (error) => Effect.logWarning("Could not unmount", error)),
+      ),
   );
   return yield* Effect.never;
 }).pipe(Effect.scoped);
