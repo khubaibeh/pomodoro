@@ -45,8 +45,8 @@ export const rememberBounds = (path: string, window: BrowserWindow) =>
           fs
             .writeFileString(path, Schema.encodeSync(BoundsJson)(bounds))
             .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logError("Could not save the window size", cause),
+              Effect.catchTag("PlatformError", (error) =>
+                Effect.logError("Could not save the window size", error),
               ),
             ),
       }),

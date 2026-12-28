@@ -1,31 +1,27 @@
-import { parseEnvelope } from "@pomodoro/core/intent";
-import { parseAppState } from "@pomodoro/core/model";
-import { Effect, FileSystem, Option, Schema, Stream } from "effect";
-import { app, BrowserWindow, dialog, ipcMain, Notification } from "electron";
+import { decodeEnvelope } from "@pomodoro/core/intent";
+import { readAppStateJson } from "@pomodoro/core/migrate";
+import { Effect, FileSystem, Option, Result, Schema, Stream } from "effect";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import * as NodePath from "node:path";
-import { type Snapshot, channels } from "../preload/api.ts";
+import { type Snapshot, channels, testChannels } from "../preload/api.ts";
 import { Data } from "./db/data.ts";
+import { Protection } from "./protection/protection.ts";
 import { subscribe } from "./system/events.ts";
 import { openAtLogin, setOpenAtLogin } from "./system/login.ts";
 import { Shell } from "./windows/shell.ts";
 
-class CsvError extends Schema.TaggedError<CsvError>()("CsvError", {
-  cause: Schema.Defect(),
-}) {}
-
-const ShellNotice = Schema.Struct({
-  title: Schema.String,
-  body: Schema.String,
-  silent: Schema.Boolean,
-});
+class CsvError extends Schema.TaggedError<CsvError, { readonly brand: unique symbol }>()(
+  "CsvError",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 const LogEntry = Schema.Struct({
   level: Schema.Literals(["Debug", "Info", "Warn", "Error", "Fatal"]),
   message: Schema.String,
   annotations: Schema.Record(Schema.String, Schema.String),
 });
-
-const parseNotice = Schema.decodeUnknownOption(ShellNotice);
 
 const parseLog = Schema.decodeUnknownOption(LogEntry);
 
@@ -80,15 +76,17 @@ const pickCsvPath = (window: BrowserWindow) =>
     ),
   );
 
-export const registerIpc = (csvTarget: Option.Option<string>) =>
+export interface IpcOptions {
+  readonly csvTarget: Option.Option<string>;
+  readonly testHooks: boolean;
+}
+
+export const registerIpc = ({ csvTarget, testHooks }: IpcOptions) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const data = yield* Data;
     const shell = yield* Shell;
-    const run = Effect.runForkWith(yield* Effect.context());
-
-    const publish = (effect: Effect.Effect<Snapshot>) =>
-      effect.pipe(Effect.flatMap((snapshot) => shell.broadcast(snapshot)));
+    const protection = yield* Protection;
 
     const saveCsv = (text: string) =>
       Effect.gen(function* () {
@@ -99,13 +97,18 @@ export const registerIpc = (csvTarget: Option.Option<string>) =>
           .pipe(Effect.mapError((cause) => new CsvError({ cause })));
         return true;
       }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logError("Could not save the CSV file", cause).pipe(Effect.as(false)),
+        Effect.catchTag("CsvError", (error) =>
+          Effect.logError("Could not save the CSV file", error).pipe(Effect.as(false)),
         ),
       );
 
-    yield* answer(channels.load, () => Effect.map(data.snapshot, (snapshot) => snapshot.state));
+    yield* data.published.pipe(
+      Stream.runForEach(({ snapshot, origin }) => shell.broadcast(snapshot, origin)),
+      Effect.forkScoped,
+    );
+
     yield* answer(channels.snapshot, () => data.snapshot);
+    yield* answer(channels.getProtection, () => protection.watcher);
     yield* answer(channels.saveCsv, (raw) =>
       Option.match(parseText(raw), { onNone: () => Effect.succeed(false), onSome: saveCsv }),
     );
@@ -115,44 +118,22 @@ export const registerIpc = (csvTarget: Option.Option<string>) =>
     );
 
     yield* on(channels.send, (event, raw) =>
-      Option.match(parseEnvelope(raw), {
-        onNone: () =>
-          Effect.logWarning("Ignored an invalid change from a window").pipe(
+      decodeEnvelope(raw).pipe(
+        Effect.flatMap((envelope) => data.apply(envelope, event.sender.id)),
+        Effect.flatMap((applied) =>
+          applied.senderBehind ? resend(event.sender, applied.snapshot) : Effect.void,
+        ),
+        Effect.catchTag("EnvelopeRefused", (error) =>
+          Effect.logWarning("Ignored an invalid change from a window", error).pipe(
             Effect.andThen(
               Effect.flatMap(data.snapshot, (snapshot) => resend(event.sender, snapshot)),
             ),
           ),
-        onSome: (envelope) =>
-          Effect.gen(function* () {
-            const applied = yield* data.apply(envelope, shell.roleOf(event.sender));
-            if (applied.changed) yield* shell.broadcast(applied.snapshot, event.sender);
-            if (applied.senderBehind) yield* resend(event.sender, applied.snapshot);
-          }),
-      }),
-    );
-    yield* on(channels.save, (event, raw) =>
-      Option.match(parseAppState(raw), {
-        onNone: () =>
-          Effect.logWarning("Ignored an invalid state from a window").pipe(
-            Effect.andThen(
-              Effect.flatMap(data.snapshot, (snapshot) => resend(event.sender, snapshot)),
-            ),
-          ),
-        onSome: (state) => publish(data.replace(state)),
-      }),
+        ),
+      ),
     );
     yield* on(channels.clear, () =>
-      publish(data.clear).pipe(Effect.andThen(Effect.logInfo("Cleared all data"))),
-    );
-    yield* on(channels.notify, (_event, raw) =>
-      Effect.sync(() =>
-        Option.map(parseNotice(raw), (notice) => {
-          if (!Notification.isSupported()) return;
-          const shown = new Notification(notice);
-          shown.on("click", () => run(shell.reveal));
-          shown.show();
-        }),
-      ),
+      data.clear.pipe(Effect.andThen(Effect.logInfo("Cleared all data"))),
     );
     yield* on(channels.openMini, () => shell.openMini);
     yield* on(channels.closeMini, () => shell.closeMini);
@@ -177,4 +158,17 @@ export const registerIpc = (csvTarget: Option.Option<string>) =>
           ),
       }),
     );
+
+    if (testHooks)
+      yield* on(testChannels.replace, (_event, raw) =>
+        Option.match(parseText(raw), {
+          onNone: () => Effect.logWarning("Ignored a test state that was not text"),
+          onSome: (text) => {
+            const read = readAppStateJson(text);
+            return Result.isSuccess(read)
+              ? data.replace(read.success).pipe(Effect.asVoid)
+              : Effect.logWarning("Ignored an unreadable test state");
+          },
+        }),
+      );
   });

@@ -1,9 +1,10 @@
 import { formatClock } from "@pomodoro/core/format";
+import { type IntentName, expectOf } from "@pomodoro/core/intent";
 import type { AppState } from "@pomodoro/core/model";
+import { displayPhase, phaseLabel } from "@pomodoro/core/phase";
 import * as Engine from "@pomodoro/core/timer";
 import { Clock, Effect, Stream } from "effect";
 import { Menu, nativeImage, Tray } from "electron";
-import type { ShellCommand } from "../../preload/api.ts";
 import { Data } from "../db/data.ts";
 import { Shell } from "../windows/shell.ts";
 import { moments } from "./clock.ts";
@@ -27,19 +28,21 @@ const imageFor = (mark: Mark) => {
   return image;
 };
 
-const phaseLabel = (state: AppState) => {
-  if (!Engine.isActive(state)) return "Ready";
-  if (Engine.isPaused(state)) return "Paused";
-  if (Engine.isBreak(state)) return Engine.isLong(state) ? "Long break" : "Short break";
-  return Engine.isCountUp(state) ? state.mode : "Focusing";
+type Plain = "startFocus" | "pause" | "resume" | "skip";
+
+const skipLabel = (state: AppState) => {
+  if (Engine.nextOnSkip(state) === "Break") return "Skip to break";
+  return Engine.isBreak(state) ? "Skip break" : "Skip";
 };
 
+const labelOf = (state: AppState) => phaseLabel(displayPhase(state));
+
 const tooltipFor = (state: AppState, now: number) => {
-  if (!Engine.isActive(state)) return "Companion · Ready";
+  if (!Engine.isActive(state)) return `Companion · ${labelOf(state)}`;
   const time = Engine.isCountUp(state)
     ? `${formatClock(Engine.elapsed(state, now) / 1000)} so far`
     : `${formatClock(Math.ceil(Engine.remaining(state, now) / 1000))} left`;
-  return `Companion · ${phaseLabel(state)} · ${time}`;
+  return `Companion · ${labelOf(state)} · ${time}`;
 };
 
 const progressFor = (state: AppState, now: number) => {
@@ -63,18 +66,24 @@ export const runStatus = Effect.gen(function* () {
   let markKey = "";
   let menuKey = "";
 
-  const send = (command: ShellCommand) => () => run(shell.command(command));
+  const act = (name: Extract<IntentName, Plain>, state: AppState) => () =>
+    run(data.run(name, null, expectOf(state)));
+
+  const primary = (state: AppState): Electron.MenuItemConstructorOptions => {
+    if (Engine.isRunning(state)) return { label: "Pause", click: act("pause", state) };
+    if (Engine.isPaused(state)) return { label: "Resume", click: act("resume", state) };
+    if (Engine.isAwaitingReview(state))
+      return {
+        label: "Rate last session",
+        click: () => run(Effect.all([shell.reveal, shell.command({ kind: "review" })])),
+      };
+    return { label: "Start focus", click: act("startFocus", state) };
+  };
 
   const menuFor = (state: AppState) =>
     Menu.buildFromTemplate([
-      Engine.isActive(state)
-        ? { label: Engine.isRunning(state) ? "Pause" : "Resume", click: send({ kind: "toggle" }) }
-        : { label: "Start focus", click: send({ kind: "start" }) },
-      {
-        label: Engine.isBreak(state) ? "Skip break" : "Skip",
-        enabled: Engine.isActive(state),
-        click: send({ kind: "skip" }),
-      },
+      primary(state),
+      { label: skipLabel(state), enabled: Engine.canSkip(state), click: act("skip", state) },
       { type: "separator" },
       { label: "Show window", click: () => run(shell.reveal) },
       { label: "Quit", click: () => shell.main.close() },
@@ -88,7 +97,12 @@ export const runStatus = Effect.gen(function* () {
         markKey = nextMark;
         tray.setImage(imageFor(mark));
       }
-      const nextMenu = `${Engine.isActive(state)}:${Engine.isRunning(state)}:${Engine.currentPhase(state)}`;
+      const nextMenu = JSON.stringify([
+        labelOf(state),
+        expectOf(state),
+        Engine.currentPhase(state),
+        Engine.nextOnSkip(state),
+      ]);
       if (nextMenu !== menuKey) {
         menuKey = nextMenu;
         tray.setContextMenu(menuFor(state));
@@ -103,11 +117,7 @@ export const runStatus = Effect.gen(function* () {
     Stream.map((snapshot) => snapshot.state),
     moments,
     Stream.runForEach((state) =>
-      Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        yield* refresh(state, now);
-        if (Engine.isDue(state, now)) yield* shell.command({ kind: "settle" });
-      }),
+      Effect.flatMap(Clock.currentTimeMillis, (now) => refresh(state, now)),
     ),
     Effect.forkScoped,
   );

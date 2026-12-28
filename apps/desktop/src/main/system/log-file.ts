@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Logger } from "effect";
+import { Console, Effect, FileSystem, Logger } from "effect";
 import * as NodePath from "node:path";
 
 export interface LogFileOptions {
@@ -43,8 +43,8 @@ export const appendLog = (
       yield* rotate(fs, dir, options.keep);
     yield* fs.writeFileString(path, text, { flag: "a" });
   }).pipe(
-    Effect.catchCause((cause) =>
-      Effect.sync(() => process.stderr.write(`Could not write the log file: ${String(cause)}\n`)),
+    Effect.catchTag("PlatformError", (error) =>
+      Console.error(`Could not write the log file: ${error.message}`),
     ),
   );
 

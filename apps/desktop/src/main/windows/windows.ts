@@ -4,10 +4,10 @@ import * as NodePath from "node:path";
 import { markPng } from "../status/icon.ts";
 import type { Bounds } from "./bounds.ts";
 
-export class RendererLoadError extends Schema.TaggedError<RendererLoadError>()(
-  "RendererLoadError",
-  { cause: Schema.Defect() },
-) {}
+export class RendererLoadError extends Schema.TaggedError<
+  RendererLoadError,
+  { readonly brand: unique symbol }
+>()("RendererLoadError", { cause: Schema.Defect() }) {}
 
 export type Route = "main" | "mini";
 

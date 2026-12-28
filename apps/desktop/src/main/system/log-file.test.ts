@@ -1,5 +1,5 @@
 import { NodeServices } from "@effect/platform-node";
-import { Effect, FileSystem } from "effect";
+import { Console, Effect, FileSystem } from "effect";
 import * as NodeFs from "node:fs";
 import * as NodeOs from "node:os";
 import * as NodePath from "node:path";
@@ -8,8 +8,17 @@ import { type LogFileOptions, appendLog } from "./log-file.ts";
 
 let dir = "";
 
+let reported: Array<ReadonlyArray<unknown>> = [];
+
+const recording: Console.Console = Object.assign(Object.create(Console.Console.defaultValue()), {
+  error: (...args: ReadonlyArray<unknown>) => {
+    reported.push(args);
+  },
+});
+
 beforeEach(() => {
   dir = NodeFs.mkdtempSync(NodePath.join(NodeOs.tmpdir(), "companion-log-"));
+  reported = [];
 });
 
 afterEach(() => {
@@ -27,7 +36,7 @@ const append = (
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       for (const lines of batches) yield* appendLog(fs, target, lines, options);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(NodeServices.layer), Effect.provideService(Console.Console, recording)),
   );
 
 describe("log file", () => {
@@ -49,5 +58,6 @@ describe("log file", () => {
     const blocked = NodePath.join(dir, "file");
     NodeFs.writeFileSync(blocked, "");
     await expect(append(NodePath.join(blocked, "logs"), [["lost"]])).resolves.toBeUndefined();
+    expect(reported).toHaveLength(1);
   });
 });

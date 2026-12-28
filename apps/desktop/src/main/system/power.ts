@@ -1,10 +1,11 @@
+import { expectOf } from "@pomodoro/core/intent";
 import { Clock, Effect, Stream } from "effect";
 import { powerMonitor } from "electron";
-import { Shell } from "../windows/shell.ts";
+import { Data } from "../db/data.ts";
 import { subscribe } from "./events.ts";
 
 export const pauseOnSuspend = Effect.gen(function* () {
-  const shell = yield* Shell;
+  const data = yield* Data;
   const away = yield* subscribe<void>((emit) => {
     const leave = () => emit(undefined);
     powerMonitor.on("suspend", leave);
@@ -16,9 +17,11 @@ export const pauseOnSuspend = Effect.gen(function* () {
   });
   yield* away.pipe(
     Stream.runForEach(() =>
-      Clock.currentTimeMillis.pipe(
-        Effect.flatMap((at) => shell.command({ kind: "pauseFocus", at })),
-      ),
+      Effect.gen(function* () {
+        const at = yield* Clock.currentTimeMillis;
+        const { state } = yield* data.snapshot;
+        yield* data.run("pauseFocus", at, expectOf(state));
+      }),
     ),
     Effect.forkScoped,
   );

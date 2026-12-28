@@ -1,5 +1,5 @@
 import type { ForegroundWindow } from "@pomodoro/core/blocking";
-import { Effect, Schedule, Stream } from "effect";
+import { Effect, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
 const script = `
@@ -54,9 +54,4 @@ export const foregroundWindows = Stream.unwrap(
     ],
     { windowsHide: true, stdin: "ignore", stdout: "pipe", stderr: "ignore" },
   ).pipe(Effect.map((child) => child.stdout)),
-).pipe(
-  Stream.decodeText,
-  Stream.splitLines,
-  Stream.map(parseLine),
-  Stream.retry(Schedule.exponential("1 second").pipe(Schedule.upTo({ times: 5 }))),
-);
+).pipe(Stream.decodeText, Stream.splitLines, Stream.map(parseLine));
