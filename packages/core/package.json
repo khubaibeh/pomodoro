@@ -1,0 +1,30 @@
+{
+  "name": "@pomodoro/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./model": "./src/model/model.ts",
+    "./seed": "./src/model/seed.ts",
+    "./timer": "./src/timer/timer.ts",
+    "./format": "./src/timer/format.ts",
+    "./history": "./src/history/history.ts",
+    "./tasks": "./src/planning/tasks.ts",
+    "./habits": "./src/planning/habits.ts",
+    "./presets": "./src/planning/presets.ts",
+    "./companion": "./src/companion/companion.ts",
+    "./blocking": "./src/protection/blocking.ts",
+    "./migrate": "./src/storage/migrate.ts",
+    "./intent": "./src/intent/intent.ts",
+    "./clock": "./src/timer/clock.ts"
+  },
+  "scripts": {
+    "test": "vp test"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  }
+}

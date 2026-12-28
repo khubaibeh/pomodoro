@@ -1,0 +1,259 @@
+import { Schema } from "effect";
+
+export const minute = 60_000;
+
+export const TaskId = Schema.NonEmptyString.pipe(Schema.brand("TaskId"));
+export type TaskId = typeof TaskId.Type;
+
+export const StepId = Schema.NonEmptyString.pipe(Schema.brand("StepId"));
+export type StepId = typeof StepId.Type;
+
+export const PresetId = Schema.NonEmptyString.pipe(Schema.brand("PresetId"));
+export type PresetId = typeof PresetId.Type;
+
+export const SessionId = Schema.NonEmptyString.pipe(Schema.brand("SessionId"));
+export type SessionId = typeof SessionId.Type;
+
+export const HabitId = Schema.NonEmptyString.pipe(Schema.brand("HabitId"));
+export type HabitId = typeof HabitId.Type;
+
+export const Name = Schema.Trimmed.pipe(Schema.check(Schema.isNonEmpty(), Schema.isMaxLength(120)));
+export type Name = typeof Name.Type;
+
+export const Note = Schema.Trimmed.pipe(Schema.check(Schema.isMaxLength(2000)));
+
+export const ClockTime = Schema.String.pipe(
+  Schema.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/)),
+  Schema.brand("ClockTime"),
+);
+export type ClockTime = typeof ClockTime.Type;
+
+export const DayKey = Schema.String.pipe(
+  Schema.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)),
+  Schema.brand("DayKey"),
+);
+export type DayKey = typeof DayKey.Type;
+
+export const Millis = Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)));
+
+export const Minutes = Schema.Int.pipe(
+  Schema.check(Schema.isBetween({ minimum: 1, maximum: 180 })),
+);
+
+export const Rounds = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 2, maximum: 12 })));
+
+export const Stars = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 5 })));
+export type Stars = typeof Stars.Type;
+
+export const Rating = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 5 })));
+export type Rating = typeof Rating.Type;
+
+export const Volume = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 100 })));
+
+export const Preset = Schema.Struct({
+  id: PresetId,
+  name: Name,
+  work: Minutes,
+  rest: Minutes,
+  long: Minutes,
+  every: Rounds,
+  auto: Schema.Boolean,
+});
+export type Preset = typeof Preset.Type;
+
+export const Step = Schema.Struct({
+  id: StepId,
+  text: Name,
+  done: Schema.Boolean,
+});
+export type Step = typeof Step.Type;
+
+export const Task = Schema.Struct({
+  id: TaskId,
+  name: Name,
+  project: Name,
+  due: ClockTime,
+  steps: Schema.Array(Step),
+  done: Schema.Boolean,
+});
+export type Task = typeof Task.Type;
+
+export const Mode = Schema.Literals(["Pomodoro", "Flow", "Countdown", "Stopwatch"]);
+export type Mode = typeof Mode.Type;
+
+export const SessionStatus = Schema.Literals(["Completed", "Ended early", "Manual", "Skipped"]);
+export type SessionStatus = typeof SessionStatus.Type;
+
+export const SessionRecord = Schema.Struct({
+  id: SessionId,
+  taskId: Schema.NullOr(TaskId),
+  start: Millis,
+  end: Millis,
+  ms: Millis,
+  status: SessionStatus,
+  planned: Millis,
+  stars: Stars,
+  note: Note,
+  mode: Schema.NullOr(Mode),
+  fast: Schema.Boolean,
+});
+export type SessionRecord = typeof SessionRecord.Type;
+
+export const Habit = Schema.Struct({
+  id: HabitId,
+  name: Name,
+  done: Schema.Array(DayKey),
+});
+export type Habit = typeof Habit.Type;
+
+export const Pet = Schema.Literals(["pip", "moss", "luma"]);
+export type Pet = typeof Pet.Type;
+
+export const SoundMix = Schema.Struct({
+  rain: Volume,
+  cafe: Volume,
+  brown: Volume,
+});
+export type SoundMix = typeof SoundMix.Type;
+
+export const BlockedApps = Schema.Struct({
+  social: Schema.Boolean,
+  shorts: Schema.Boolean,
+  messages: Schema.Boolean,
+});
+export type BlockedApps = typeof BlockedApps.Type;
+
+export const Settings = Schema.Struct({
+  dark: Schema.Boolean,
+  quiet: Schema.Boolean,
+  fast: Schema.Boolean,
+  mix: SoundMix,
+  blocked: BlockedApps,
+  goal: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))),
+  paired: Schema.Boolean,
+  owned: Schema.Boolean,
+  pet: Pet,
+  soundFocusOnly: Schema.Boolean,
+});
+export type Settings = typeof Settings.Type;
+
+export const Phase = Schema.Literals(["Focus", "Break"]);
+export type Phase = typeof Phase.Type;
+
+const runFields = {
+  phase: Phase,
+  startedAt: Millis,
+  target: Millis,
+  banked: Millis,
+};
+
+export const Timer = Schema.TaggedUnion({
+  Idle: {},
+  Running: { ...runFields, since: Millis },
+  Paused: runFields,
+});
+export type Timer = typeof Timer.Type;
+export type RunningTimer = typeof Timer.cases.Running.Type;
+export type PausedTimer = typeof Timer.cases.Paused.Type;
+export type ActiveTimer = RunningTimer | PausedTimer;
+
+export const idleTimer: Timer = Timer.cases.Idle.make({});
+
+export const Notice = Schema.Literals(["BreakOver"]);
+export type Notice = typeof Notice.Type;
+
+export const stateVersion = 2;
+
+export const AppState = Schema.Struct({
+  version: Schema.Literal(stateVersion),
+  tasks: Schema.Array(Task),
+  taskId: Schema.NullOr(TaskId),
+  presets: Schema.NonEmptyArray(Preset),
+  presetId: PresetId,
+  mode: Mode,
+  round: Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  timer: Timer,
+  log: Schema.Array(SessionRecord),
+  review: Schema.NullOr(SessionId),
+  notice: Schema.NullOr(Notice),
+  ratings: Schema.Record(DayKey, Rating),
+  habits: Schema.Array(Habit),
+  settings: Settings,
+  celebratedStage: Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(1))),
+}).pipe(
+  Schema.check(
+    Schema.makeFilter((state) =>
+      state.presets.some((preset) => preset.id === state.presetId)
+        ? undefined
+        : "presetId must name a preset",
+    ),
+  ),
+);
+export type AppState = typeof AppState.Type;
+
+export const AppStateJson = Schema.fromJsonString(AppState);
+
+export const parseAppState = Schema.decodeUnknownOption(AppState);
+
+export const encodeAppStateJson = Schema.encodeSync(AppStateJson);
+
+export const defaultPresets: readonly [Preset, ...Array<Preset>] = [
+  {
+    id: PresetId.make("classic"),
+    name: "Classic",
+    work: 25,
+    rest: 5,
+    long: 15,
+    every: 4,
+    auto: false,
+  },
+  {
+    id: PresetId.make("deep-work"),
+    name: "Deep work",
+    work: 50,
+    rest: 10,
+    long: 25,
+    every: 3,
+    auto: false,
+  },
+  {
+    id: PresetId.make("quick-start"),
+    name: "Quick start",
+    work: 10,
+    rest: 2,
+    long: 10,
+    every: 4,
+    auto: false,
+  },
+];
+
+export const defaultSettings: Settings = {
+  dark: false,
+  quiet: true,
+  fast: false,
+  mix: { rain: 35, cafe: 0, brown: 15 },
+  blocked: { social: true, shorts: true, messages: false },
+  goal: 120,
+  paired: false,
+  owned: false,
+  pet: "pip",
+  soundFocusOnly: true,
+};
+
+export const initialState: AppState = {
+  version: stateVersion,
+  tasks: [],
+  taskId: null,
+  presets: defaultPresets,
+  presetId: defaultPresets[0].id,
+  mode: "Pomodoro",
+  round: 0,
+  timer: idleTimer,
+  log: [],
+  review: null,
+  notice: null,
+  ratings: {},
+  habits: [],
+  settings: defaultSettings,
+  celebratedStage: 1,
+};
