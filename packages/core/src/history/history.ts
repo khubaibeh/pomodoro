@@ -6,6 +6,7 @@ import {
   type Task,
   ClockTime,
   DayKey,
+  clipNote,
   minute,
   Name,
   readyTimer,
@@ -179,6 +180,7 @@ const parseSpan = (
   const to = clockPattern.exec(entry.end);
   if (!to) return fail("end", "Use 24-hour time, like 10:15.");
   const start = at(date, from);
+  if (start < 0) return fail("date", "Pick a date after 1970.");
   const sameDayEnd = at(date, to);
   if (start === sameDayEnd) return fail("end", "End must differ from start.");
   const end =
@@ -237,7 +239,7 @@ const saveEntry = (
       status: existing?.status ?? "Manual",
       planned: existing?.planned ?? 0,
       stars: existing?.stars ?? 0,
-      note: entry.note.trim().slice(0, 2000),
+      note: clipNote(entry.note),
       mode: existing?.mode ?? null,
       fast: existing?.fast ?? false,
     };
@@ -265,7 +267,7 @@ export const setRecordDetails = (
   details: { readonly stars: number; readonly note: string },
 ): AppState => {
   const stars = clampStars(details.stars);
-  const note = details.note.trim().slice(0, 2000);
+  const note = clipNote(details.note);
   const same = state.log.some((row) => row.id === id && row.stars === stars && row.note === note);
   return same
     ? state

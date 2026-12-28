@@ -20,7 +20,16 @@ export type HabitId = typeof HabitId.Type;
 export const Name = Schema.Trimmed.pipe(Schema.check(Schema.isNonEmpty(), Schema.isMaxLength(120)));
 export type Name = typeof Name.Type;
 
-export const Note = Schema.Trimmed.pipe(Schema.check(Schema.isMaxLength(2000)));
+export const maxNote = 2000;
+
+export const Note = Schema.Trimmed.pipe(Schema.check(Schema.isMaxLength(maxNote)));
+
+export const clipNote = (text: string): string =>
+  text
+    .trim()
+    .slice(0, maxNote)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .trimEnd();
 
 export const ClockTime = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/)),
@@ -35,6 +44,10 @@ export const DayKey = Schema.String.pipe(
 export type DayKey = typeof DayKey.Type;
 
 export const Millis = Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)));
+
+export const latestMoment = Date.UTC(9999, 11, 30);
+
+export const Moment = Millis.pipe(Schema.check(Schema.isLessThanOrEqualTo(latestMoment)));
 
 export const Minutes = Schema.Int.pipe(
   Schema.check(Schema.isBetween({ minimum: 1, maximum: 180 })),
@@ -205,7 +218,7 @@ export const breakOverTimer: Timer = Timer.cases.BreakOver.make({});
 
 export const stateVersion = 3;
 
-export const AppState = Schema.Struct({
+const AppStateFields = Schema.Struct({
   version: Schema.Literal(stateVersion),
   tasks: Schema.Array(Task),
   taskId: Schema.NullOr(TaskId),
@@ -219,14 +232,41 @@ export const AppState = Schema.Struct({
   habits: Schema.Array(Habit),
   settings: Settings,
   celebratedStage: Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(1))),
-}).pipe(
-  Schema.check(
-    Schema.makeFilter((state) =>
-      state.presets.some((preset) => preset.id === state.presetId)
-        ? undefined
-        : "presetId must name a preset",
-    ),
-  ),
+});
+
+type StateFields = typeof AppStateFields.Type;
+
+const distinct = (values: ReadonlyArray<string>): boolean => new Set(values).size === values.length;
+
+const stateRules: ReadonlyArray<readonly [string, (state: StateFields) => boolean]> = [
+  [
+    "presetId must name a preset",
+    (state) => state.presets.some((preset) => preset.id === state.presetId),
+  ],
+  ["preset ids must be unique", (state) => distinct(state.presets.map((preset) => preset.id))],
+  ["task ids must be unique", (state) => distinct(state.tasks.map((task) => task.id))],
+  [
+    "step ids must be unique",
+    (state) => distinct(state.tasks.flatMap((task) => task.steps.map((step) => step.id))),
+  ],
+  ["session ids must be unique", (state) => distinct(state.log.map((row) => row.id))],
+  ["habit ids must be unique", (state) => distinct(state.habits.map((habit) => habit.id))],
+  ["habit days must be unique", (state) => state.habits.every((habit) => distinct(habit.done))],
+  [
+    "taskId must name a task",
+    (state) => state.taskId === null || state.tasks.some((task) => task.id === state.taskId),
+  ],
+  [
+    "the review must name a session",
+    (state) => {
+      const review = Timer.guards.AwaitingReview(state.timer) ? state.timer.id : null;
+      return review === null || state.log.some((row) => row.id === review);
+    },
+  ],
+];
+
+export const AppState = AppStateFields.pipe(
+  Schema.check(Schema.makeFilter((state) => stateRules.find(([, holds]) => !holds(state))?.[0])),
 );
 export type AppState = typeof AppState.Type;
 

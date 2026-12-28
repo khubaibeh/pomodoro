@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vite-plus/test";
-import { type AppState, initialState, minute } from "../model/model.ts";
-import { type Expect, type IntentName, expectOf, replay, runIntent } from "./intent.ts";
+import { Effect, Option } from "effect";
+import {
+  type AppState,
+  TaskId,
+  initialState,
+  latestMoment,
+  minute,
+  parseAppState,
+} from "../model/model.ts";
+import {
+  type Expect,
+  type IntentName,
+  decodeEnvelope,
+  expectOf,
+  replay,
+  runIntent,
+} from "./intent.ts";
 
 const at = new Date(2026, 11, 28, 9).getTime();
 
@@ -8,7 +23,11 @@ const send = (
   state: AppState,
   name: IntentName,
   input: unknown,
-  options: { readonly now?: number; readonly expect?: Expect | null } = {},
+  options: {
+    readonly now?: number;
+    readonly expect?: Expect | null;
+    readonly ids?: ReadonlyArray<string>;
+  } = {},
 ) =>
   replay(
     state,
@@ -17,7 +36,7 @@ const send = (
       input,
       expect: options.expect === undefined ? expectOf(state) : options.expect,
       now: options.now ?? at,
-      ids: [],
+      ids: options.ids ?? [],
       revision: 0,
     },
     () => "fresh",
@@ -107,5 +126,112 @@ describe("pending review", () => {
     const discarded = run(ended, "discardReview", null);
     expect(discarded.timer).toMatchObject({ _tag: "Ready" });
     expect(run(discarded, "startFocus", null).timer).toMatchObject({ _tag: "Running" });
+  });
+});
+
+const loads = (state: AppState) => Option.isSome(parseAppState(state));
+
+const reviewing = () => run(run(initialState, "startFocus", null), "endEarly", null);
+
+const draft = { name: "Plan", project: "", due: "17:00", step: "First" };
+
+describe("states that would not load", () => {
+  it("clips a long review note so it stays trimmed", () => {
+    for (const note of [`${"a".repeat(1999)} b`, `${"a".repeat(1999)}\u{1F600}`]) {
+      const saved = run(reviewing(), "saveReview", { stars: 4, note });
+      expect(saved.log[0]?.note).toBe("a".repeat(1999));
+      expect(loads(saved)).toBe(true);
+    }
+  });
+
+  it("clips a long note on a logged session", () => {
+    const state = reviewing();
+    const id = state.log[0]?.id;
+    const saved = run(state, "setRecordDetails", { id, stars: 0, note: `${"b".repeat(1999)}\nc` });
+    expect(saved.log[0]?.note).toBe("b".repeat(1999));
+    expect(loads(saved)).toBe(true);
+  });
+
+  it("refuses manual time before 1970", () => {
+    const entry = { taskName: "Old", date: "0100-01-01", start: "09:00", end: "10:00", note: "" };
+    const replayed = send(initialState, "addManualTime", entry);
+    expect(replayed.state).toBe(initialState);
+  });
+
+  it("refuses break and extra minutes outside 1 to 180", () => {
+    expect(send(initialState, "startBreak", 1e306).accepted).toBe(false);
+    expect(send(initialState, "startBreak", 0.5).accepted).toBe(false);
+    const running = run(initialState, "startFocus", null);
+    expect(send(running, "addTime", 1e306).accepted).toBe(false);
+    expect(send(running, "addTime", -5).accepted).toBe(false);
+    expect(loads(run(running, "addTime", 5))).toBe(true);
+  });
+
+  it("refuses to rate a day that has no calendar date", () => {
+    expect(send(initialState, "rateDay", { offset: 1e9, rating: 4 }).accepted).toBe(false);
+    expect(send(initialState, "rateDay", { offset: 1, rating: 4 }).accepted).toBe(false);
+    expect(loads(run(initialState, "rateDay", { offset: -2, rating: 4 }))).toBe(true);
+  });
+
+  it("does not reuse an id that is empty or already taken", () => {
+    const first = send(initialState, "addTask", draft, { ids: ["task-a", "step-a"] }).state;
+    expect(first.tasks.map((task) => task.id)).toEqual(["task-a"]);
+    const again = send(first, "addTask", draft, { ids: ["task-a", ""] }).state;
+    expect(again.tasks.map((task) => task.id)).toEqual(["task-a", "fresh"]);
+    expect(loads(again)).toBe(true);
+  });
+});
+
+describe("app state rules", () => {
+  const twoTasks = send(initialState, "addTask", draft, { ids: ["task-a", "step-a"] }).state;
+
+  it("accepts a state that keeps every rule", () => {
+    expect(loads(twoTasks)).toBe(true);
+  });
+
+  it("rejects repeated ids", () => {
+    const [task] = twoTasks.tasks;
+    if (task === undefined) throw new Error("expected a task");
+    expect(loads({ ...twoTasks, tasks: [task, task] })).toBe(false);
+  });
+
+  it("rejects a current task that does not exist", () => {
+    expect(loads({ ...twoTasks, taskId: TaskId.make("missing") })).toBe(false);
+  });
+
+  it("rejects a review of a session that is not logged", () => {
+    expect(loads({ ...reviewing(), log: [] })).toBe(false);
+  });
+});
+
+const envelopeAt = (now: number) => ({
+  name: "toggleHabit",
+  input: "habit",
+  expect: null,
+  now,
+  ids: [],
+  revision: 0,
+});
+
+describe("the time an intent was made", () => {
+  it("refuses a time past the last day the calendar helpers can name", async () => {
+    const refused = await Effect.runPromise(
+      Effect.forEach([latestMoment + 1, 1e300, -1], (now) =>
+        Effect.flip(decodeEnvelope(envelopeAt(now))),
+      ),
+    );
+    expect(refused).toMatchObject([
+      { _tag: "EnvelopeRefused" },
+      { _tag: "EnvelopeRefused" },
+      { _tag: "EnvelopeRefused" },
+    ]);
+  });
+
+  it("accepts the last moment and can still name its day", async () => {
+    const habit = send(initialState, "addHabit", "Read", { ids: ["habit"] }).state;
+    const envelope = await Effect.runPromise(decodeEnvelope(envelopeAt(latestMoment)));
+    const replayed = replay(habit, envelope, () => "fresh");
+    expect(replayed.state.habits[0]?.done).toHaveLength(1);
+    expect(loads(replayed.state)).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-import { Option, Result, Schema, Struct } from "effect";
+import { Effect, Option, Result, Schema, Struct } from "effect";
 import { celebrate, choosePet } from "../companion/companion.ts";
 import {
   addManualTime,
@@ -11,7 +11,9 @@ import {
   type AppState,
   HabitId,
   Millis,
+  Minutes,
   Mode,
+  Moment,
   Pet,
   PresetId,
   Rating,
@@ -61,6 +63,8 @@ const TimeEntry = Schema.Struct({
   end: Schema.String,
   note: Schema.String,
 });
+
+const DayOffset = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: -36_500, maximum: 0 })));
 
 const sameSettings = Schema.toEquivalence(Settings);
 
@@ -153,7 +157,7 @@ const definitions = {
   startFocus: timer(Schema.NullOr(TaskId), (state, env, taskId) =>
     Engine.startFocus(taskId === null ? state : chooseTask(state, taskId), env),
   ),
-  startBreak: timer(Schema.NullOr(Schema.Finite), (state, env, minutes) =>
+  startBreak: timer(Schema.NullOr(Minutes), (state, env, minutes) =>
     Engine.startBreak(state, env, minutes ?? undefined),
   ),
   pause: timer(Nothing, (state, env) => Engine.pause(state, env)),
@@ -163,7 +167,7 @@ const definitions = {
     (state, env) => (Engine.currentPhase(state) === "Focus" ? Engine.pause(state, env) : state),
     (env, at) => Math.min(env.now, at),
   ),
-  addTime: timer(Schema.Finite, (state, _env, minutes) => Engine.addTime(state, minutes)),
+  addTime: timer(Minutes, (state, _env, minutes) => Engine.addTime(state, minutes)),
   skip: timer(Nothing, (state, env) => Engine.skip(state, env)),
   endEarly: timer(Nothing, (state, env) => Engine.endEarly(state, env)),
   saveReview: timer(
@@ -205,7 +209,7 @@ const definitions = {
       setRecordDetails(state, input.id, { stars: input.stars, note: input.note }),
   ),
   deleteRecord: change(SessionId, (state, _env, id) => deleteRecord(state, id)),
-  rateDay: change(Schema.Struct({ offset: Schema.Int, rating: Rating }), (state, env, input) =>
+  rateDay: change(Schema.Struct({ offset: DayOffset, rating: Rating }), (state, env, input) =>
     rateDay(state, env.now, input.offset, input.rating),
   ),
   addHabit: create(Schema.String, (state, env, name) => addHabit(state, env, name)),
@@ -262,13 +266,23 @@ export const Envelope = Schema.Struct({
   name: Schema.Literals(intentNames),
   input: Schema.Unknown,
   expect: Schema.NullOr(Expect),
-  now: Millis,
+  now: Moment,
   ids: Schema.Array(Schema.String),
   revision: Schema.Int,
 });
 export type Envelope = typeof Envelope.Type;
 
-export const parseEnvelope = Schema.decodeUnknownOption(Envelope);
+export class EnvelopeRefused extends Schema.TaggedError<
+  EnvelopeRefused,
+  { readonly brand: unique symbol }
+>()("EnvelopeRefused", {
+  issue: Schema.String,
+}) {}
+
+export const decodeEnvelope = (raw: unknown) =>
+  Schema.decodeUnknownEffect(Envelope)(raw).pipe(
+    Effect.mapError((cause) => new EnvelopeRefused({ issue: cause.message })),
+  );
 
 export type Role = "main" | "mini";
 
@@ -303,8 +317,31 @@ export interface Replayed {
   readonly accepted: boolean;
 }
 
+const idsIn = (state: AppState): ReadonlySet<string> =>
+  new Set<string>([
+    ...state.presets.map((preset) => preset.id),
+    ...state.tasks.flatMap((task) => [task.id, ...task.steps.map((step) => step.id)]),
+    ...state.log.map((row) => row.id),
+    ...state.habits.map((habit) => habit.id),
+  ]);
+
+const issuer = (state: AppState, offered: ReadonlyArray<string>, freshId: () => string) => {
+  const queue = [...offered];
+  const issued = new Set<string>();
+  let known: ReadonlySet<string> | undefined;
+  const usable = (id: string): boolean => {
+    known ??= idsIn(state);
+    return id !== "" && !known.has(id) && !issued.has(id);
+  };
+  return (): string => {
+    const next = queue.shift();
+    const id = next !== undefined && usable(next) ? next : freshId();
+    issued.add(id);
+    return id;
+  };
+};
+
 export const replay = (state: AppState, envelope: Envelope, freshId: () => string): Replayed => {
-  const ids = [...envelope.ids];
-  const env: Engine.Env = { now: envelope.now, newId: () => ids.shift() ?? freshId() };
+  const env: Engine.Env = { now: envelope.now, newId: issuer(state, envelope.ids, freshId) };
   return intents[envelope.name].replay(state, envelope, env);
 };

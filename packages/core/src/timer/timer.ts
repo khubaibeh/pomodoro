@@ -10,6 +10,7 @@ import {
   type Stars,
   type Task,
   breakOverTimer,
+  clipNote,
   minute,
   readyTimer,
   SessionId,
@@ -299,9 +300,7 @@ export const saveReview = (state: AppState, stars: number, note: string): AppSta
         ...state,
         timer: readyTimer,
         log: state.log.map((row) =>
-          row.id === id
-            ? { ...row, stars: clampStars(stars), note: note.trim().slice(0, 2000) }
-            : row,
+          row.id === id ? { ...row, stars: clampStars(stars), note: clipNote(note) } : row,
         ),
       };
 };
