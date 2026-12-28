@@ -11,6 +11,7 @@ import {
 import {
   type AppState,
   type SessionRecord,
+  breakOverTimer,
   initialState,
   minute,
   SessionId,
@@ -91,7 +92,7 @@ describe("poses", () => {
     expect(poseFor(pause(focus, at(minute)), "plain")).toBe("paused");
     expect(poseFor(startBreak(planned, at(0)), "plain")).toBe("break");
     expect(poseFor(endEarly(focus, at(minute)), "plain")).toBe("complete");
-    expect(poseFor({ ...planned, notice: "BreakOver" }, "plain")).toBe("wave");
+    expect(poseFor({ ...planned, timer: breakOverTimer }, "plain")).toBe("wave");
     expect(poseFor(planned, "celebrate")).toBe("complete");
   });
 

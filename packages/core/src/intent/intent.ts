@@ -19,6 +19,8 @@ import {
   Settings,
   StepId,
   TaskId,
+  TimerTag,
+  timerTag,
 } from "../model/model.ts";
 import { addHabit, deleteHabit, toggleHabit } from "../planning/habits.ts";
 import { addPreset, deletePreset, updatePreset } from "../planning/presets.ts";
@@ -69,25 +71,46 @@ export type SettingsPatch = typeof SettingsPatch.Type;
 
 const Nothing = Schema.Null;
 
+interface Options<I> {
+  readonly guarded?: boolean;
+  readonly at?: (env: Engine.Env, input: I) => number;
+}
+
 interface Definition<I, O> {
   readonly run: (state: AppState, env: Engine.Env, input: I) => O;
   readonly next: (output: O, state: AppState) => AppState;
-  readonly apply: (state: AppState, env: Engine.Env, raw: unknown) => AppState;
+  readonly decode: (raw: unknown) => Option.Option<I>;
+  readonly guarded: boolean;
+  readonly at: (env: Engine.Env, input: I) => number;
+  readonly replay: (state: AppState, envelope: Envelope, env: Engine.Env) => Replayed;
 }
 
 const define = <I, O>(
   input: Schema.Codec<I, unknown>,
   run: (state: AppState, env: Engine.Env, input: I) => O,
   next: (output: O, state: AppState) => AppState,
+  options: Options<I> = {},
 ): Definition<I, O> => {
   const decode = Schema.decodeUnknownOption(input);
+  const guarded = options.guarded ?? false;
+  const at = options.at ?? ((env: Engine.Env) => env.now);
   return {
     run,
     next,
-    apply: (state, env, raw) =>
-      Option.match(decode(raw), {
-        onNone: () => state,
-        onSome: (value) => next(run(state, env, value), state),
+    decode,
+    guarded,
+    at,
+    replay: (state, envelope, env) =>
+      Option.match(decode(envelope.input), {
+        onNone: () => ({ settled: state, state, accepted: false }),
+        onSome: (decoded) => {
+          const timed: Engine.Env = { ...env, now: at(env, decoded) };
+          const settled = Engine.settle(state, timed);
+          const allowed = !guarded || (envelope.expect !== null && meets(settled, envelope.expect));
+          return allowed
+            ? { settled, state: next(run(settled, timed, decoded), settled), accepted: true }
+            : { settled, state: settled, accepted: false };
+        },
       }),
   };
 };
@@ -100,7 +123,14 @@ const sameFields = (next: AppState, state: AppState): boolean =>
 const change = <I>(
   input: Schema.Codec<I, unknown>,
   run: (state: AppState, env: Engine.Env, input: I) => AppState,
-) => define(input, run, (output, state) => (sameFields(output, state) ? state : output));
+  options?: Options<I>,
+) => define(input, run, (output, state) => (sameFields(output, state) ? state : output), options);
+
+const timer = <I>(
+  input: Schema.Codec<I, unknown>,
+  run: (state: AppState, env: Engine.Env, input: I) => AppState,
+  at?: (env: Engine.Env, input: I) => number,
+) => change(input, run, at === undefined ? { guarded: true } : { guarded: true, at });
 
 const edit = <I, E>(
   input: Schema.Codec<I, unknown>,
@@ -120,35 +150,28 @@ const create = <I, Id, E>(
   );
 
 const definitions = {
-  settle: change(Nothing, (state) => state),
-  startFocus: change(Schema.NullOr(TaskId), (state, env, taskId) =>
+  startFocus: timer(Schema.NullOr(TaskId), (state, env, taskId) =>
     Engine.startFocus(taskId === null ? state : chooseTask(state, taskId), env),
   ),
-  startBreak: change(Schema.NullOr(Schema.Finite), (state, env, minutes) =>
+  startBreak: timer(Schema.NullOr(Schema.Finite), (state, env, minutes) =>
     Engine.startBreak(state, env, minutes ?? undefined),
   ),
-  pause: change(Nothing, (state, env) => Engine.pause(state, env)),
-  resume: change(Nothing, (state, env) => Engine.resume(state, env)),
-  toggle: change(Nothing, (state, env) =>
-    Engine.isRunning(state)
-      ? Engine.pause(state, env)
-      : Engine.isPaused(state)
-        ? Engine.resume(state, env)
-        : Engine.startFocus(state, env),
+  pause: timer(Nothing, (state, env) => Engine.pause(state, env)),
+  resume: timer(Nothing, (state, env) => Engine.resume(state, env)),
+  pauseFocus: timer(
+    Millis,
+    (state, env) => (Engine.currentPhase(state) === "Focus" ? Engine.pause(state, env) : state),
+    (env, at) => Math.min(env.now, at),
   ),
-  pauseFocus: change(Millis, (state, env, at) =>
-    Engine.currentPhase(state) === "Focus"
-      ? Engine.pause(state, { ...env, now: Math.min(env.now, at) })
-      : state,
-  ),
-  addTime: change(Schema.Finite, (state, _env, minutes) => Engine.addTime(state, minutes)),
-  skip: change(Nothing, (state, env) => Engine.skip(state, env)),
-  endEarly: change(Nothing, (state, env) => Engine.endEarly(state, env)),
-  saveReview: change(
+  addTime: timer(Schema.Finite, (state, _env, minutes) => Engine.addTime(state, minutes)),
+  skip: timer(Nothing, (state, env) => Engine.skip(state, env)),
+  endEarly: timer(Nothing, (state, env) => Engine.endEarly(state, env)),
+  saveReview: timer(
     Schema.Struct({ stars: Schema.Finite, note: Schema.String }),
     (state, _env, review) => Engine.saveReview(state, review.stars, review.note),
   ),
-  dismissNotice: change(Nothing, (state) => Engine.dismissNotice(state)),
+  discardReview: timer(Nothing, (state) => Engine.discardReview(state)),
+  dismissNotice: timer(Nothing, (state) => Engine.dismissNotice(state)),
   setMode: change(Mode, (state, _env, mode) => Engine.setMode(state, mode)),
   choosePreset: change(PresetId, (state, _env, id) => Engine.choosePreset(state, id)),
   addPreset: create(PresetDraft, (state, env, draft) => addPreset(state, env, draft)),
@@ -213,9 +236,32 @@ export const intents: { readonly [N in IntentName]: Definition<IntentInput<N>, I
 
 export const intentNames = Struct.keys(definitions);
 
+export const Expect = Schema.Struct({
+  tag: TimerTag,
+  startedAt: Schema.NullOr(Millis),
+  review: Schema.NullOr(SessionId),
+});
+export type Expect = typeof Expect.Type;
+
+export const expectOf = (state: AppState): Expect => ({
+  tag: timerTag(state.timer),
+  startedAt: Engine.activeTimer(state)?.startedAt ?? null,
+  review: Engine.reviewId(state) ?? null,
+});
+
+export const meets = (state: AppState, expect: Expect): boolean => {
+  const actual = expectOf(state);
+  return (
+    actual.tag === expect.tag &&
+    actual.startedAt === expect.startedAt &&
+    actual.review === expect.review
+  );
+};
+
 export const Envelope = Schema.Struct({
   name: Schema.Literals(intentNames),
   input: Schema.Unknown,
+  expect: Schema.NullOr(Expect),
   now: Millis,
   ids: Schema.Array(Schema.String),
   revision: Schema.Int,
@@ -226,16 +272,39 @@ export const parseEnvelope = Schema.decodeUnknownOption(Envelope);
 
 export type Role = "main" | "mini";
 
-export const settleFor = (role: Role, state: AppState, env: Engine.Env) =>
-  role === "main" ? Engine.settle(state, env) : state;
+export interface Ran<O> {
+  readonly settled: AppState;
+  readonly expect: Expect | null;
+  readonly output: O;
+  readonly next: AppState;
+}
 
-export const replay = (
+export const runIntent = <N extends IntentName>(
   state: AppState,
-  envelope: Envelope,
-  role: Role,
-  freshId: () => string,
-): AppState => {
+  name: N,
+  input: IntentInput<N>,
+  env: Engine.Env,
+): Ran<IntentOutput<N>> => {
+  const definition: Definition<IntentInput<N>, IntentOutput<N>> = intents[name];
+  const timed: Engine.Env = { ...env, now: definition.at(env, input) };
+  const settled = Engine.settle(state, timed);
+  const output = definition.run(settled, timed, input);
+  return {
+    settled,
+    expect: definition.guarded ? expectOf(settled) : null,
+    output,
+    next: definition.next(output, settled),
+  };
+};
+
+export interface Replayed {
+  readonly settled: AppState;
+  readonly state: AppState;
+  readonly accepted: boolean;
+}
+
+export const replay = (state: AppState, envelope: Envelope, freshId: () => string): Replayed => {
   const ids = [...envelope.ids];
   const env: Engine.Env = { now: envelope.now, newId: () => ids.shift() ?? freshId() };
-  return settleFor(role, intents[envelope.name].apply(state, env, envelope.input), env);
+  return intents[envelope.name].replay(state, envelope, env);
 };

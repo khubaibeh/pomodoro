@@ -1,7 +1,7 @@
 import { Option, Result } from "effect";
 import { type AppState, type Preset, Minutes, Name, PresetId, Rounds } from "../model/model.ts";
 import type { FieldError } from "../history/history.ts";
-import type { Env } from "../timer/timer.ts";
+import { type Env, isActive } from "../timer/timer.ts";
 
 export interface PresetDraft {
   readonly name: string;
@@ -48,8 +48,8 @@ export const addPreset = (state: AppState, env: Env, draft: PresetDraft) =>
       state: {
         ...state,
         presets: [...state.presets, preset] as const,
-        presetId: preset.id,
-        round: 0,
+        presetId: isActive(state) ? state.presetId : preset.id,
+        round: isActive(state) ? state.round : 0,
       },
     };
   });
@@ -64,7 +64,7 @@ export const updatePreset = (state: AppState, id: PresetId, draft: PresetDraft) 
 
 export const deletePreset = (state: AppState, id: PresetId): AppState => {
   const [first, ...rest] = state.presets.filter((preset) => preset.id !== id);
-  if (!first) return state;
+  if (!first || (isActive(state) && state.presetId === id)) return state;
   return {
     ...state,
     presets: [first, ...rest],

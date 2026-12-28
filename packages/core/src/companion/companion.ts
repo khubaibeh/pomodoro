@@ -1,5 +1,5 @@
 import { type AppState, type Pet, type SessionRecord, type Task, minute } from "../model/model.ts";
-import { isActive, isBreak, isRunning } from "../timer/timer.ts";
+import { isActive, isAwaitingReview, isBreak, isBreakOver, isRunning } from "../timer/timer.ts";
 
 export interface Companion {
   readonly id: Pet;
@@ -55,11 +55,11 @@ export const choosePet = (state: AppState, pet: Pet): AppState =>
   state.settings.pet === pet ? state : { ...state, settings: { ...state.settings, pet } };
 
 export const poseFor = (state: AppState, scene: Scene): Pose => {
-  if (scene === "celebrate" || state.review !== null) return "complete";
+  if (scene === "celebrate" || isAwaitingReview(state)) return "complete";
   if (isActive(state) && !isRunning(state)) return "paused";
   if (isBreak(state)) return "break";
   if (isRunning(state)) return "focus";
-  if (scene === "greet" || state.notice === "BreakOver" || state.tasks.length === 0) return "wave";
+  if (scene === "greet" || isBreakOver(state) || state.tasks.length === 0) return "wave";
   return "idle";
 };
 
@@ -68,7 +68,7 @@ export const companionLine = (state: AppState): string => {
   if (isActive(state) && !isRunning(state)) return `${name} is waiting for you`;
   if (isBreak(state)) return `${name} is taking a tea break`;
   if (isRunning(state)) return `${name} is working beside you`;
-  if (state.notice === "BreakOver") return `${name} is ready for the next round`;
+  if (isBreakOver(state)) return `${name} is ready for the next round`;
   return `${name} is ready when you are`;
 };
 

@@ -81,6 +81,8 @@ export type Task = typeof Task.Type;
 export const Mode = Schema.Literals(["Pomodoro", "Flow", "Countdown", "Stopwatch"]);
 export type Mode = typeof Mode.Type;
 
+export type CountUpMode = Extract<Mode, "Flow" | "Stopwatch">;
+
 export const SessionStatus = Schema.Literals(["Completed", "Ended early", "Manual", "Skipped"]);
 export type SessionStatus = typeof SessionStatus.Type;
 
@@ -96,7 +98,15 @@ export const SessionRecord = Schema.Struct({
   note: Note,
   mode: Schema.NullOr(Mode),
   fast: Schema.Boolean,
-});
+}).pipe(
+  Schema.check(
+    Schema.makeFilter((row) =>
+      (row.status === "Manual") === (row.mode === null)
+        ? undefined
+        : "only manual sessions have no mode",
+    ),
+  ),
+);
 export type SessionRecord = typeof SessionRecord.Type;
 
 export const Habit = Schema.Struct({
@@ -140,29 +150,60 @@ export type Settings = typeof Settings.Type;
 export const Phase = Schema.Literals(["Focus", "Break"]);
 export type Phase = typeof Phase.Type;
 
+export const Plan = Schema.Struct({
+  work: Minutes,
+  rest: Minutes,
+  long: Minutes,
+  every: Rounds,
+  auto: Schema.Boolean,
+});
+export type Plan = typeof Plan.Type;
+
 const runFields = {
   phase: Phase,
   startedAt: Millis,
   target: Millis,
   banked: Millis,
+  plan: Plan,
 };
 
 export const Timer = Schema.TaggedUnion({
-  Idle: {},
+  Ready: {},
+  AwaitingReview: { id: SessionId },
+  BreakOver: {},
   Running: { ...runFields, since: Millis },
   Paused: runFields,
 });
 export type Timer = typeof Timer.Type;
+export type TimerTag = Timer["_tag"];
+
+export const timerTag = (timer: Timer): TimerTag =>
+  Timer.match(timer, {
+    Ready: () => "Ready" as const,
+    AwaitingReview: () => "AwaitingReview" as const,
+    BreakOver: () => "BreakOver" as const,
+    Running: () => "Running" as const,
+    Paused: () => "Paused" as const,
+  });
 export type RunningTimer = typeof Timer.cases.Running.Type;
 export type PausedTimer = typeof Timer.cases.Paused.Type;
 export type ActiveTimer = RunningTimer | PausedTimer;
+export type IdleTimer = Exclude<Timer, ActiveTimer>;
+export type AwaitingReviewTimer = typeof Timer.cases.AwaitingReview.Type;
 
-export const idleTimer: Timer = Timer.cases.Idle.make({});
+export const TimerTag = Schema.Literals([
+  "Ready",
+  "AwaitingReview",
+  "BreakOver",
+  "Running",
+  "Paused",
+]);
 
-export const Notice = Schema.Literals(["BreakOver"]);
-export type Notice = typeof Notice.Type;
+export const readyTimer: Timer = Timer.cases.Ready.make({});
 
-export const stateVersion = 2;
+export const breakOverTimer: Timer = Timer.cases.BreakOver.make({});
+
+export const stateVersion = 3;
 
 export const AppState = Schema.Struct({
   version: Schema.Literal(stateVersion),
@@ -174,8 +215,6 @@ export const AppState = Schema.Struct({
   round: Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
   timer: Timer,
   log: Schema.Array(SessionRecord),
-  review: Schema.NullOr(SessionId),
-  notice: Schema.NullOr(Notice),
   ratings: Schema.Record(DayKey, Rating),
   habits: Schema.Array(Habit),
   settings: Settings,
@@ -248,10 +287,8 @@ export const initialState: AppState = {
   presetId: defaultPresets[0].id,
   mode: "Pomodoro",
   round: 0,
-  timer: idleTimer,
+  timer: readyTimer,
   log: [],
-  review: null,
-  notice: null,
   ratings: {},
   habits: [],
   settings: defaultSettings,

@@ -43,7 +43,52 @@ const toVersion2: Step = (state) =>
     })),
   );
 
-export const migrations: ReadonlyArray<Step> = [toVersion2];
+const parseVersion2 = Schema.decodeUnknownOption(
+  Schema.Struct({
+    timer: Schema.Record(Schema.String, Schema.Unknown),
+    review: Schema.optional(Schema.NullOr(Schema.String)),
+    notice: Schema.optional(Schema.NullOr(Schema.String)),
+    presets: Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        work: Schema.Finite,
+        rest: Schema.Finite,
+        long: Schema.Finite,
+        every: Schema.Finite,
+        auto: Schema.Boolean,
+      }),
+    ),
+    presetId: Schema.String,
+  }),
+);
+
+const toVersion3: Step = (state) =>
+  Option.flatMap(parseVersion2(state), (old) => {
+    const preset = old.presets.find((item) => item.id === old.presetId) ?? old.presets[0];
+    if (preset === undefined) return Option.none();
+    const { review: _review, notice: _notice, ...rest } = state;
+    const plan = {
+      work: preset.work,
+      rest: preset.rest,
+      long: preset.long,
+      every: preset.every,
+      auto: preset.auto,
+    };
+    const tag = old.timer["_tag"];
+    const timer =
+      tag === "Running" || tag === "Paused"
+        ? { ...old.timer, plan }
+        : tag !== "Idle"
+          ? old.timer
+          : typeof old.review === "string"
+            ? { _tag: "AwaitingReview", id: old.review }
+            : old.notice === "BreakOver"
+              ? { _tag: "BreakOver" }
+              : { _tag: "Ready" };
+    return Option.some({ ...rest, version: 3, timer });
+  });
+
+export const migrations: ReadonlyArray<Step> = [toVersion2, toVersion3];
 
 const unreadable: StateIssue = { kind: "unreadable" };
 

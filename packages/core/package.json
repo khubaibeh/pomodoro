@@ -5,8 +5,11 @@
   "type": "module",
   "exports": {
     "./model": "./src/model/model.ts",
+    "./status": "./src/model/status.ts",
     "./seed": "./src/model/seed.ts",
     "./timer": "./src/timer/timer.ts",
+    "./modes": "./src/timer/modes.ts",
+    "./phase": "./src/timer/phase.ts",
     "./format": "./src/timer/format.ts",
     "./history": "./src/history/history.ts",
     "./tasks": "./src/planning/tasks.ts",

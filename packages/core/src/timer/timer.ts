@@ -3,16 +3,19 @@ import {
   type AppState,
   type Mode,
   type Phase,
+  type Plan,
   type Preset,
   type PresetId,
   type SessionRecord,
   type Stars,
   type Task,
-  idleTimer,
+  breakOverTimer,
   minute,
+  readyTimer,
   SessionId,
   Timer,
 } from "../model/model.ts";
+import { modeTraits } from "./modes.ts";
 
 export interface Env {
   readonly now: number;
@@ -28,13 +31,24 @@ export const fastSpeed = 60;
 export const currentPreset = (state: AppState): Preset =>
   state.presets.find((preset) => preset.id === state.presetId) ?? state.presets[0];
 
+export const planOf = (preset: Preset): Plan => ({
+  work: preset.work,
+  rest: preset.rest,
+  long: preset.long,
+  every: preset.every,
+  auto: preset.auto,
+});
+
 export const currentTask = (state: AppState): Task | undefined =>
   state.tasks.find((task) => task.id === state.taskId);
 
 export const speed = (state: AppState): number => (state.settings.fast ? fastSpeed : 1);
 
 export const activeTimer = (state: AppState): ActiveTimer | undefined =>
-  Timer.guards.Idle(state.timer) ? undefined : state.timer;
+  Timer.guards.Running(state.timer) || Timer.guards.Paused(state.timer) ? state.timer : undefined;
+
+export const currentPlan = (state: AppState): Plan =>
+  activeTimer(state)?.plan ?? planOf(currentPreset(state));
 
 export const currentPhase = (state: AppState): Phase | undefined => activeTimer(state)?.phase;
 
@@ -42,16 +56,26 @@ export const isRunning = (state: AppState): boolean => Timer.guards.Running(stat
 
 export const isPaused = (state: AppState): boolean => Timer.guards.Paused(state.timer);
 
-export const isActive = (state: AppState): boolean => !Timer.guards.Idle(state.timer);
+export const isActive = (state: AppState): boolean => activeTimer(state) !== undefined;
 
 export const isBreak = (state: AppState): boolean => currentPhase(state) === "Break";
 
+export const isAwaitingReview = (state: AppState): boolean =>
+  Timer.guards.AwaitingReview(state.timer);
+
+export const isBreakOver = (state: AppState): boolean => Timer.guards.BreakOver(state.timer);
+
+export const reviewId = (state: AppState): SessionId | undefined =>
+  Timer.guards.AwaitingReview(state.timer) ? state.timer.id : undefined;
+
 export const isCountUp = (state: AppState): boolean =>
-  (state.mode === "Flow" || state.mode === "Stopwatch") && !isBreak(state);
+  modeTraits[state.mode].countUp && !isBreak(state);
 
 export const elapsed = (state: AppState, now: number): number =>
   Timer.match(state.timer, {
-    Idle: () => 0,
+    Ready: () => 0,
+    AwaitingReview: () => 0,
+    BreakOver: () => 0,
     Paused: (timer) => timer.banked,
     Running: (timer) => timer.banked + Math.max(0, now - timer.since) * speed(state),
   });
@@ -67,30 +91,63 @@ export const fraction = (state: AppState, now: number): number =>
     ? (elapsed(state, now) % hour) / hour
     : Math.min(1, elapsed(state, now) / Math.max(1, total(state)));
 
-export const roundNo = (state: AppState): number => (state.round % currentPreset(state).every) + 1;
+export const roundNo = (state: AppState): number => (state.round % currentPlan(state).every) + 1;
 
-const longDue = (state: AppState): boolean =>
-  state.round > 0 && state.round % currentPreset(state).every === 0;
+const longDue = (round: number, plan: Plan): boolean => round > 0 && round % plan.every === 0;
 
-export const isLong = (state: AppState): boolean => isBreak(state) && longDue(state);
+export const isLong = (state: AppState): boolean =>
+  isBreak(state) && longDue(state.round, currentPlan(state));
 
-export const nextRest = (state: AppState): number =>
-  longDue(state) ? currentPreset(state).long : currentPreset(state).rest;
+const restOf = (round: number, plan: Plan): number =>
+  longDue(round, plan) ? plan.long : plan.rest;
 
-const begin = (state: AppState, phase: Phase, at: number, target: number): AppState => ({
+export const nextRest = (state: AppState): number => restOf(state.round, currentPlan(state));
+
+export const dueAt = (state: AppState): number | undefined =>
+  Timer.guards.Running(state.timer) && !isCountUp(state)
+    ? state.timer.since + (state.timer.target - state.timer.banked) / speed(state)
+    : undefined;
+
+const begin = (
+  state: AppState,
+  phase: Phase,
+  at: number,
+  plan: Plan,
+  minutes: number,
+): AppState => ({
   ...state,
-  timer: Timer.cases.Running.make({ phase, startedAt: at, since: at, banked: 0, target }),
-  notice: null,
-  review: null,
+  timer: Timer.cases.Running.make({
+    phase,
+    startedAt: at,
+    since: at,
+    banked: 0,
+    target: Math.max(1, minutes) * minute,
+    plan,
+  }),
 });
 
-export const startFocus = (state: AppState, env: Env): AppState =>
-  isActive(state) ? state : begin(state, "Focus", env.now, currentPreset(state).work * minute);
+const canBegin = (state: AppState): boolean =>
+  Timer.guards.Ready(state.timer) || Timer.guards.BreakOver(state.timer);
 
-export const startBreak = (state: AppState, env: Env, minutes?: number): AppState =>
-  isActive(state)
-    ? state
-    : begin(state, "Break", env.now, Math.max(1, minutes ?? nextRest(state)) * minute);
+export const startFocus = (state: AppState, env: Env): AppState => {
+  if (!canBegin(state)) return state;
+  const plan = planOf(currentPreset(state));
+  return begin(state, "Focus", env.now, plan, plan.work);
+};
+
+export const startBreak = (state: AppState, env: Env, minutes?: number): AppState => {
+  if (!canBegin(state)) return state;
+  const plan = planOf(currentPreset(state));
+  return begin(state, "Break", env.now, plan, minutes ?? restOf(state.round, plan));
+};
+
+export const discardReview = (state: AppState): AppState =>
+  isAwaitingReview(state) ? { ...state, timer: readyTimer } : state;
+
+const capped = (state: AppState, timer: ActiveTimer, now: number): number => {
+  const spent = elapsed(state, now);
+  return isCountUp(state) ? spent : Math.min(timer.target, spent);
+};
 
 export const pause = (state: AppState, env: Env): AppState =>
   Timer.guards.Running(state.timer)
@@ -100,7 +157,8 @@ export const pause = (state: AppState, env: Env): AppState =>
           phase: state.timer.phase,
           startedAt: state.timer.startedAt,
           target: state.timer.target,
-          banked: elapsed(state, env.now),
+          banked: capped(state, state.timer, env.now),
+          plan: state.timer.plan,
         }),
       }
     : state;
@@ -115,13 +173,14 @@ export const resume = (state: AppState, env: Env): AppState =>
           target: state.timer.target,
           banked: state.timer.banked,
           since: env.now,
+          plan: state.timer.plan,
         }),
       }
     : state;
 
 export const addTime = (state: AppState, minutes: number): AppState => {
   const timer = activeTimer(state);
-  return timer && minutes > 0
+  return timer && minutes > 0 && !isCountUp(state)
     ? { ...state, timer: { ...timer, target: timer.target + minutes * minute } }
     : state;
 };
@@ -129,30 +188,32 @@ export const addTime = (state: AppState, minutes: number): AppState => {
 const record = (state: AppState, row: SessionRecord): AppState => ({
   ...state,
   log: [row, ...state.log],
-  round: row.status === "Completed" && row.mode === "Pomodoro" ? state.round + 1 : state.round,
-  review: row.status === "Skipped" ? null : row.id,
+  round:
+    row.status === "Completed" && row.mode !== null && modeTraits[row.mode].rounds
+      ? state.round + 1
+      : state.round,
+  timer: row.status === "Skipped" ? readyTimer : Timer.cases.AwaitingReview.make({ id: row.id }),
 });
 
 const finish = (state: AppState, env: Env, ending: Ending): AppState => {
   const timer = activeTimer(state);
   if (!timer) return state;
-  const preset = currentPreset(state);
+  const { plan } = timer;
   const countUp = isCountUp(state);
   const hit = ending === "Completed" && !countUp;
   const end =
     hit && Timer.guards.Running(timer)
       ? timer.since + (timer.target - timer.banked) / speed(state)
       : env.now;
-  const idle: AppState = { ...state, timer: idleTimer };
   const settled: AppState =
     timer.phase === "Break"
-      ? { ...idle, notice: ending === "Completed" ? "BreakOver" : null }
-      : record(idle, {
+      ? { ...state, timer: ending === "Completed" ? breakOverTimer : readyTimer }
+      : record(state, {
           id: SessionId.make(env.newId()),
           taskId: state.taskId,
           start: timer.startedAt,
           end,
-          ms: hit ? timer.target : elapsed(state, env.now),
+          ms: hit ? timer.target : capped(state, timer, env.now),
           status: ending,
           planned: countUp ? 0 : timer.target,
           stars: 0,
@@ -160,10 +221,10 @@ const finish = (state: AppState, env: Env, ending: Ending): AppState => {
           mode: state.mode,
           fast: state.settings.fast,
         });
-  if (!(preset.auto && state.mode === "Pomodoro" && ending === "Completed")) return settled;
+  if (!(plan.auto && modeTraits[state.mode].autoStart && ending === "Completed")) return settled;
   return timer.phase === "Break"
-    ? begin(settled, "Focus", end, preset.work * minute)
-    : begin(settled, "Break", end, nextRest(settled) * minute);
+    ? begin(settled, "Focus", end, plan, plan.work)
+    : begin(settled, "Break", end, plan, restOf(settled.round, plan));
 };
 
 export const complete = (state: AppState, env: Env): AppState => finish(state, env, "Completed");
@@ -171,11 +232,33 @@ export const complete = (state: AppState, env: Env): AppState => finish(state, e
 export const endEarly = (state: AppState, env: Env): AppState =>
   finish(state, env, isCountUp(state) ? "Completed" : "Ended early");
 
-export const skip = (state: AppState, env: Env): AppState =>
-  isBreak(state) ? finish(state, env, "Skipped") : startBreak(finish(state, env, "Skipped"), env);
+export type SkipNext = "Break" | "Ready";
 
-export const isDue = (state: AppState, now: number): boolean =>
-  isRunning(state) && !isCountUp(state) && remaining(state, now) === 0;
+export const nextOnSkip = (state: AppState): SkipNext | undefined => {
+  const timer = activeTimer(state);
+  if (!timer) return undefined;
+  if (timer.phase === "Break") return "Ready";
+  const traits = modeTraits[state.mode];
+  if (!traits.canSkip) return undefined;
+  return traits.breakAfter ? "Break" : "Ready";
+};
+
+export const canSkip = (state: AppState): boolean => nextOnSkip(state) !== undefined;
+
+export const skip = (state: AppState, env: Env): AppState => {
+  const next = nextOnSkip(state);
+  const timer = activeTimer(state);
+  if (next === undefined || !timer) return state;
+  const skipped = finish(state, env, "Skipped");
+  return next === "Break"
+    ? begin(skipped, "Break", env.now, timer.plan, restOf(skipped.round, timer.plan))
+    : skipped;
+};
+
+export const isDue = (state: AppState, now: number): boolean => {
+  const due = dueAt(state);
+  return due !== undefined && now >= due;
+};
 
 export const settle = (state: AppState, env: Env): AppState => {
   let next = state;
@@ -184,32 +267,44 @@ export const settle = (state: AppState, env: Env): AppState => {
 };
 
 export const setMode = (state: AppState, mode: Mode): AppState =>
-  isActive(state) ? state : { ...state, mode, notice: null };
+  isActive(state) || state.mode === mode
+    ? state
+    : { ...state, mode, timer: isBreakOver(state) ? readyTimer : state.timer };
 
 export const choosePreset = (state: AppState, presetId: PresetId): AppState =>
-  state.presets.some((preset) => preset.id === presetId) ? { ...state, presetId, round: 0 } : state;
+  isActive(state) ||
+  state.presetId === presetId ||
+  !state.presets.some((preset) => preset.id === presetId)
+    ? state
+    : { ...state, presetId, round: 0 };
 
-export const setFast = (state: AppState, env: Env, fast: boolean): AppState => ({
-  ...state,
-  timer: Timer.guards.Running(state.timer)
-    ? { ...state.timer, banked: elapsed(state, env.now), since: env.now }
-    : state.timer,
-  settings: { ...state.settings, fast },
-});
-
-export const clampStars = (stars: number): Stars => Math.min(5, Math.max(0, Math.round(stars)));
-
-export const saveReview = (state: AppState, stars: number, note: string): AppState =>
-  state.review === null
+export const setFast = (state: AppState, env: Env, fast: boolean): AppState =>
+  state.settings.fast === fast
     ? state
     : {
         ...state,
-        review: null,
+        timer: Timer.guards.Running(state.timer)
+          ? { ...state.timer, banked: capped(state, state.timer, env.now), since: env.now }
+          : state.timer,
+        settings: { ...state.settings, fast },
+      };
+
+export const clampStars = (stars: number): Stars => Math.min(5, Math.max(0, Math.round(stars)));
+
+export const saveReview = (state: AppState, stars: number, note: string): AppState => {
+  const id = reviewId(state);
+  return id === undefined
+    ? state
+    : {
+        ...state,
+        timer: readyTimer,
         log: state.log.map((row) =>
-          row.id === state.review
+          row.id === id
             ? { ...row, stars: clampStars(stars), note: note.trim().slice(0, 2000) }
             : row,
         ),
       };
+};
 
-export const dismissNotice = (state: AppState): AppState => ({ ...state, notice: null });
+export const dismissNotice = (state: AppState): AppState =>
+  isBreakOver(state) ? { ...state, timer: readyTimer } : state;

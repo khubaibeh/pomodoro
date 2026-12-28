@@ -8,10 +8,11 @@ import {
   DayKey,
   minute,
   Name,
+  readyTimer,
   SessionId,
   TaskId,
 } from "../model/model.ts";
-import { type Env, activeTimer, clampStars } from "../timer/timer.ts";
+import { type Env, activeTimer, clampStars, reviewId } from "../timer/timer.ts";
 
 export interface FieldError<Field extends string> {
   readonly field: Field;
@@ -274,11 +275,14 @@ export const setRecordDetails = (
       };
 };
 
-export const deleteRecord = (state: AppState, id: SessionId): AppState => ({
-  ...state,
-  log: state.log.filter((row) => row.id !== id),
-  review: state.review === id ? null : state.review,
-});
+export const deleteRecord = (state: AppState, id: SessionId): AppState =>
+  state.log.some((row) => row.id === id)
+    ? {
+        ...state,
+        log: state.log.filter((row) => row.id !== id),
+        timer: reviewId(state) === id ? readyTimer : state.timer,
+      }
+    : state;
 
 export const dailyRating = (state: AppState, now: number, offset = 0): Rating | undefined =>
   state.ratings[dayKey(startOfDay(now, offset))];
