@@ -1,13 +1,15 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import { formatDuration } from "@pomodoro/core/format";
-  import type { SessionRecord } from "@pomodoro/core/model";
+  import { modeTraits } from "@pomodoro/core/modes";
+  import { type SessionRecord, maxNote } from "@pomodoro/core/model";
   import Button from "../../../components/button/Button.svelte";
   import { common } from "../../../components/shared/common.styles.ts";
   import Companion from "../../../components/companion/Companion.svelte";
   import Notice from "../../../components/feedback/Notice.svelte";
   import { toStarValue, type StarValue } from "../../../components/rating/rating.ts";
   import StarRating from "../../../components/rating/StarRating.svelte";
+  import { Draft } from "../../../components/form/draft.svelte.ts";
+  import DraftNotice from "../../../components/form/DraftNotice.svelte";
   import TextField from "../../../components/form/TextField.svelte";
   import { app } from "../../../state/app.svelte.ts";
   import Page from "../../../components/layout/Page.svelte";
@@ -19,12 +21,18 @@
 
   let { session }: Props = $props();
 
-  let stars = $state<StarValue>(untrack(() => toStarValue(session.stars)));
-  let note = $state(untrack(() => session.note));
+  const stars = new Draft<StarValue>(() => toStarValue(session.stars));
+  const note = new Draft(() => session.note);
+  const stale = $derived(stars.stale || note.stale);
+
+  const reload = (): void => {
+    stars.reset();
+    note.reset();
+  };
 
   const early = $derived(session.status === "Ended early");
   const task = $derived(app.taskById(session.taskId));
-  const rounds = $derived(session.mode === "Pomodoro");
+  const rounds = $derived(session.mode !== null && modeTraits[session.mode].breakAfter);
   const amount = $derived(
     early
       ? `${formatDuration(session.ms)} of ${formatDuration(session.planned)} planned`
@@ -34,7 +42,7 @@
   const save = (event: SubmitEvent): void => {
     event.preventDefault();
     const takeBreak = rounds;
-    app.saveReview(stars, note);
+    app.saveReview(stars.value, note.value);
     if (takeBreak) app.startBreak();
   };
 </script>
@@ -50,8 +58,8 @@
     <MetaLine parts={[amountPart, timePart]} xstyle={review.meta} />
     <div {...attrs(review.rating)}>
       <StarRating
-        value={stars}
-        onchange={(value) => (stars = value)}
+        value={stars.value}
+        onchange={(value) => (stars.value = value)}
         size="lg"
         label="Rate this session"
       />
@@ -62,10 +70,11 @@
         name="note"
         rows={3}
         optional
-        maxlength={2000}
+        maxlength={maxNote}
         placeholder={early ? "A quick note helps you plan the next one" : "One line for your log"}
-        bind:value={note}
+        bind:value={note.value}
       />
+      {#if stale}<DraftNotice onreload={reload} />{/if}
       <div {...attrs(review.actions)}>
         {#if rounds}
           <Button
@@ -78,7 +87,7 @@
             label="Skip break"
             variant="outline"
             xstyle={review.action}
-            onclick={() => app.saveReview(stars, note)}
+            onclick={() => app.saveReview(stars.value, note.value)}
           />
         {:else}
           <Button label="Save to log" variant="primary" type="submit" xstyle={review.action} />

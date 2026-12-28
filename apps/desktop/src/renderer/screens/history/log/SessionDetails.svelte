@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import { formatDuration } from "@pomodoro/core/format";
   import { clockTime } from "@pomodoro/core/history";
-  import type { SessionRecord } from "@pomodoro/core/model";
+  import { type SessionRecord, maxNote } from "@pomodoro/core/model";
   import StatusBadge from "../../../components/badge/StatusBadge.svelte";
   import Tag from "../../../components/badge/Tag.svelte";
   import Button from "../../../components/button/Button.svelte";
   import KV from "../../../components/display/KV.svelte";
+  import { Draft } from "../../../components/form/draft.svelte.ts";
+  import DraftNotice from "../../../components/form/DraftNotice.svelte";
   import TextField from "../../../components/form/TextField.svelte";
   import Section from "../../../components/layout/Section.svelte";
   import ConfirmDialog from "../../../components/overlay/ConfirmDialog.svelte";
@@ -22,14 +23,14 @@
 
   let { session }: Props = $props();
 
-  let note = $state(untrack(() => session.note));
+  const note = new Draft(() => session.note);
   let confirming = $state(false);
 
   const task = $derived(app.taskById(session.taskId));
 
   const saveNote = (event: SubmitEvent): void => {
     event.preventDefault();
-    app.setRecordDetails(session.id, session.stars, note);
+    app.setRecordDetails(session.id, session.stars, note.value);
     logView.close();
   };
 
@@ -64,10 +65,11 @@
       label="Note"
       name="note"
       rows={3}
-      maxlength={2000}
+      maxlength={maxNote}
       placeholder="Add a note"
-      bind:value={note}
+      bind:value={note.value}
     />
+    {#if note.stale}<DraftNotice onreload={note.reset} />{/if}
     <div {...attrs(side.actions)}>
       <Button label="Save note" variant="outline" type="submit" xstyle={side.grow} />
     </div>

@@ -2,11 +2,13 @@
   import { untrack } from "svelte";
   import { formatDuration } from "@pomodoro/core/format";
   import { type TimeEntryField, clockTime, startOfDay } from "@pomodoro/core/history";
-  import { type SessionRecord, minute } from "@pomodoro/core/model";
+  import { type SessionRecord, maxNote, minute } from "@pomodoro/core/model";
   import { Result } from "effect";
   import Button from "../../../components/button/Button.svelte";
   import Notice from "../../../components/feedback/Notice.svelte";
   import FieldRow from "../../../components/form/FieldRow.svelte";
+  import { Draft } from "../../../components/form/draft.svelte.ts";
+  import DraftNotice from "../../../components/form/DraftNotice.svelte";
   import TextField from "../../../components/form/TextField.svelte";
   import { app } from "../../../state/app.svelte.ts";
   import { taskName } from "../format.ts";
@@ -24,16 +26,28 @@
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   };
 
-  const initialEnd = untrack(
-    () => session?.end ?? (day === 0 ? app.now : startOfDay(app.today, day) + 17 * 60 * minute),
+  const fresh = untrack(() => {
+    const end = day === 0 ? app.now : startOfDay(app.today, day) + 17 * 60 * minute;
+    return { name: "", end, start: end - 30 * minute, note: "" };
+  });
+  const source = $derived(
+    session
+      ? { name: taskName(session), end: session.end, start: session.start, note: session.note }
+      : fresh,
   );
-  const initialStart = untrack(() => session?.start ?? initialEnd - 30 * minute);
 
-  let name = $state(untrack(() => (session ? taskName(session) : "")));
-  let date = $state(isoDate(initialEnd));
-  let start = $state(clockTime(initialStart));
-  let end = $state(clockTime(initialEnd));
-  let note = $state(untrack(() => session?.note ?? ""));
+  const name = new Draft(() => source.name);
+  const date = new Draft(() => isoDate(source.end));
+  const start = new Draft(() => clockTime(source.start));
+  const end = new Draft(() => clockTime(source.end));
+  const note = new Draft(() => source.note);
+  const drafts = [name, date, start, end, note];
+  const stale = $derived(drafts.some((draft) => draft.stale));
+
+  const reload = (): void => {
+    for (const draft of drafts) draft.reset();
+  };
+
   let failed = $state.raw<{ readonly field: TimeEntryField; readonly message: string }>();
 
   const minutesOf = (clock: string): number | undefined => {
@@ -42,8 +56,8 @@
   };
 
   const length = $derived.by(() => {
-    const from = minutesOf(start);
-    const to = minutesOf(end);
+    const from = minutesOf(start.value);
+    const to = minutesOf(end.value);
     if (from === undefined || to === undefined) return undefined;
     return (((to - from) % (24 * 60)) + 24 * 60) % (24 * 60);
   });
@@ -59,7 +73,13 @@
 
   const submit = (event: SubmitEvent): void => {
     event.preventDefault();
-    const entry = { taskName: name, date, start, end, note };
+    const entry = {
+      taskName: name.value,
+      date: date.value,
+      start: start.value,
+      end: end.value,
+      note: note.value,
+    };
     const result = session ? app.editRecord(session.id, entry) : app.addManualTime(entry);
     if (Result.isFailure(result)) {
       failed = result.failure;
@@ -76,14 +96,14 @@
     placeholder="What did you work on?"
     maxlength={120}
     error={errorFor("name")}
-    bind:value={name}
+    bind:value={name.value}
   />
   <TextField
     label="Date"
     name="date"
     placeholder="YYYY-MM-DD"
     error={errorFor("date")}
-    bind:value={date}
+    bind:value={date.value}
   />
   <FieldRow error={errorFor("start") ?? errorFor("end")}>
     <TextField
@@ -91,18 +111,26 @@
       name="start"
       placeholder="HH:MM"
       invalid={errorFor("start") !== undefined}
-      bind:value={start}
+      bind:value={start.value}
     />
     <TextField
       label="End"
       name="end"
       placeholder="HH:MM"
       invalid={errorFor("end") !== undefined}
-      bind:value={end}
+      bind:value={end.value}
     />
   </FieldRow>
   <Notice icon="clock" text={summary} />
-  <TextField label="Note" name="note" rows={2} optional maxlength={2000} bind:value={note} />
+  <TextField
+    label="Note"
+    name="note"
+    rows={2}
+    optional
+    maxlength={maxNote}
+    bind:value={note.value}
+  />
+  {#if stale}<DraftNotice onreload={reload} />{/if}
   <div {...attrs(side.actions)}>
     <Button
       label={session ? "Save changes" : "Add to log"}

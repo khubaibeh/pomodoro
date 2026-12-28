@@ -4,7 +4,7 @@
   import { common } from "../shared/common.styles.ts";
   import IconButton from "../button/IconButton.svelte";
   import { dialogOut } from "../shared/motion.ts";
-  import { activeElement, returnFocus } from "./focus.ts";
+  import { activeElement, releaseFocus } from "./focus.ts";
 
   type Props = {
     open: boolean;
@@ -31,14 +31,14 @@
   }: Props = $props();
 
   let element = $state<HTMLDialogElement>();
+  let trigger: HTMLElement | undefined;
 
   $effect(() => {
     const node = element;
     if (!node || node.open) return;
-    const trigger = activeElement();
+    trigger = activeElement();
     node.showModal();
     node.querySelector<HTMLElement>("input, textarea, button:not([data-dialog-close])")?.focus();
-    return () => returnFocus(node, trigger);
   });
 
   const outside = (event: MouseEvent): boolean => {
@@ -58,6 +58,7 @@
     bind:this={element}
     out:dialogOut={variant === "sheet"}
     aria-label={title ?? label}
+    onoutroend={(event) => releaseFocus(event.currentTarget, trigger)}
     oncancel={(event) => {
       event.preventDefault();
       onclose();

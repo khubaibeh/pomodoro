@@ -15,7 +15,7 @@
 
   const modes: ReadonlyArray<{ mode: Mode; info: string; icon: IconName }> = [
     { mode: "Pomodoro", info: "Focus and break in rounds", icon: "timer" },
-    { mode: "Flow", info: "Count up, then take a fitting break", icon: "wave" },
+    { mode: "Flow", info: "Count up while you work, with no break", icon: "wave" },
     { mode: "Countdown", info: "One timed session, no rounds", icon: "clock" },
     { mode: "Stopwatch", info: "Count up until you stop", icon: "target" },
   ];

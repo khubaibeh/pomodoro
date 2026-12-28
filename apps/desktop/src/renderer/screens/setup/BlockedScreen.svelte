@@ -3,7 +3,7 @@
   import Button from "../../components/button/Button.svelte";
   import Emblem from "../../components/feedback/Emblem.svelte";
   import { common } from "../../components/shared/common.styles.ts";
-  import { activeElement, returnFocus } from "../../components/overlay/focus.ts";
+  import { activeElement, releaseFocus } from "../../components/overlay/focus.ts";
   import { dialogOut } from "../../components/shared/motion.ts";
   import { app } from "../../state/app.svelte.ts";
   import { attrs, blocked } from "./setup.styles.ts";
@@ -22,13 +22,13 @@
   const titleId = `${id}-title`;
 
   let dialog = $state<HTMLDialogElement>();
+  let trigger: HTMLElement | undefined;
 
   $effect(() => {
     const node = dialog;
     if (!node) return;
-    const trigger = activeElement();
+    trigger = activeElement();
     node.showModal();
-    return () => returnFocus(node, trigger);
   });
 </script>
 
@@ -36,6 +36,7 @@
   bind:this={dialog}
   out:dialogOut|global={false}
   aria-labelledby={titleId}
+  onoutroend={(event) => releaseFocus(event.currentTarget, trigger)}
   oncancel={(event) => {
     event.preventDefault();
     onclose();
@@ -52,7 +53,10 @@
       <div {...attrs(common.overline, blocked.overline)}>Focusing on</div>
       <b {...attrs(blocked.task)}>{app.task?.name ?? "Your session"}</b>
       {#if app.isActive}
-        <div {...attrs(blocked.left)}><time>{app.clock}</time> left</div>
+        <div {...attrs(blocked.left)}>
+          <time>{app.clock}</time>
+          {app.isCountUp ? "so far" : "left"}
+        </div>
       {/if}
     </div>
     <Button label="Back to focus" variant="accent" size="lg" block onclick={onclose} />

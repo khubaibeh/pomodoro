@@ -5,17 +5,17 @@ import { router } from "../shell/router.svelte.ts";
 
 const dayMs = 24 * 60 * 60 * 1000;
 
-const offsetOf = (at: number, now: number): number =>
-  Math.min(0, Math.round((startOfDay(at) - startOfDay(now)) / dayMs));
+const offsetOf = (at: number, today: number): number =>
+  Math.min(0, Math.round((startOfDay(at) - today) / dayMs));
 
 class LogView {
-  #day = $state(0);
+  #date = $state<number | undefined>();
   #picked = $state<SessionId | undefined>();
   #editing = $state(false);
   #period = $state<Period>("Week");
 
   get day() {
-    return this.#day;
+    return this.#date === undefined ? 0 : offsetOf(this.#date, app.today);
   }
 
   get session() {
@@ -35,18 +35,18 @@ class LogView {
     (router.route === "details" || (router.route === "add-time" && this.#editing));
 
   readonly previousDay = (): void => {
-    this.#day -= 1;
+    this.#date = startOfDay(app.today, this.day - 1);
     router.go("log");
   };
 
   readonly nextDay = (): void => {
-    this.#day = Math.min(0, this.#day + 1);
+    this.#date = startOfDay(app.today, Math.min(0, this.day + 1));
     router.go("log");
   };
 
   readonly open = (row: SessionRecord): void => {
     this.#picked = row.id;
-    this.#day = offsetOf(row.start, app.today);
+    this.#date = startOfDay(row.start);
     router.go("details");
   };
 
@@ -63,7 +63,7 @@ class LogView {
   readonly saved = (id: SessionId): void => {
     this.#picked = id;
     const row = app.sessionById(id);
-    if (row) this.#day = offsetOf(row.start, app.today);
+    if (row) this.#date = startOfDay(row.start);
     this.#editing = false;
     router.go("log");
   };
