@@ -10,7 +10,8 @@ export default defineConfig({
     emptyOutDir: true,
   },
   test: {
-    dir: "..",
+    dir: "../..",
+    exclude: ["**/node_modules/**", "**/.git/**", "**/packages/**"],
   },
   plugins: lazyPlugins(() => [stylex(), svelte({ configFile: false })]),
 });

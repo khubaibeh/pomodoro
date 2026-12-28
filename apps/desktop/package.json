@@ -6,9 +6,7 @@
   "main": "dist/main/main.js",
   "scripts": {
     "dev": "node scripts/dev.ts",
-    "build": "vp build && bun run build:main --minify && bun run build:preload --minify",
-    "build:main": "bun build src/main/main.ts --target=node --format=esm --external=electron --outdir=dist/main",
-    "build:preload": "bun build src/preload/preload.ts --target=node --format=cjs --external=electron --outfile=dist/preload/preload.cjs",
+    "build": "vp build && node scripts/build/run.ts",
     "start": "electron .",
     "test": "vp test",
     "e2e": "node scripts/e2e/run.ts",

@@ -1,48 +1,49 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Effect, Schema } from "effect";
+import { Console, Effect, Schema } from "effect";
 import { ChildProcess } from "effect/process";
 import { createRequire } from "node:module";
 import { createServer } from "vite-plus";
+import { bundleNode } from "./build/bundle.ts";
 
-class BuildError extends Schema.TaggedError<BuildError>()("BuildError", {
-  script: Schema.String,
-  exitCode: Schema.Number,
-}) {}
+class DevServerError extends Schema.TaggedError<
+  DevServerError,
+  { readonly brand: unique symbol }
+>()("DevServerError", { cause: Schema.Defect() }) {}
 
-class DevServerUrlMissing extends Schema.TaggedError<DevServerUrlMissing>()(
-  "DevServerUrlMissing",
-  {},
-) {}
+class DevServerUrlMissing extends Schema.TaggedError<
+  DevServerUrlMissing,
+  { readonly brand: unique symbol }
+>()("DevServerUrlMissing", {}) {}
 
 const output = { stdout: "inherit", stderr: "inherit" } as const;
 
-const bunRun = (script: string) =>
-  ChildProcess.make("bun", ["run", script], output).pipe(
-    Effect.flatMap((build) => build.exitCode),
-    Effect.filterOrFail(
-      (exitCode) => exitCode === 0,
-      (exitCode) => new BuildError({ script, exitCode }),
-    ),
-    Effect.scoped,
-  );
-
 const startDevServer = Effect.acquireRelease(
-  Effect.promise(async () => {
-    const server = await createServer();
-    await server.listen();
-    server.printUrls();
-    return server;
+  Effect.tryPromise({
+    try: async () => {
+      const server = await createServer();
+      await server.listen();
+      return server;
+    },
+    catch: (cause) => new DevServerError({ cause }),
   }),
-  (server) => Effect.promise(() => server.close()),
+  (server) =>
+    Effect.tryPromise({
+      try: () => server.close(),
+      catch: (cause) => new DevServerError({ cause }),
+    }).pipe(
+      Effect.catchTag("DevServerError", (error) =>
+        Console.error(`The dev server did not close cleanly: ${String(error.cause)}`),
+      ),
+    ),
 );
 
 const program = Effect.gen(function* () {
-  yield* bunRun("build:main");
-  yield* bunRun("build:preload");
+  yield* bundleNode(false);
   const server = yield* startDevServer;
   const url = yield* Effect.fromNullishOr(server.resolvedUrls?.local[0]).pipe(
     Effect.mapError(() => new DevServerUrlMissing()),
   );
+  yield* Console.log(`Renderer dev server: ${url}`);
   const electronPath = yield* Schema.decodeUnknownEffect(Schema.String)(
     createRequire(import.meta.url)("electron"),
   );
