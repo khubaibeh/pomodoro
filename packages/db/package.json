@@ -1,0 +1,27 @@
+{
+  "name": "@pomodoro/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./db": "./src/db.ts",
+    "./database": "./src/database.ts",
+    "./migrate": "./src/schema/migrate.ts",
+    "./node": "./src/node.ts"
+  },
+  "scripts": {
+    "test": "vp test",
+    "db:generate": "node scripts/migrations.ts"
+  },
+  "dependencies": {
+    "@pomodoro/core": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "4.2.2",
+    "@types/node": "26.6.12",
+    "drizzle-kit": "0.31.11",
+    "vite-plus": "catalog:"
+  }
+}
