@@ -1,0 +1,10 @@
+{
+  "limit": 0.5,
+  "pairs": {
+    "settings/settings": { "limit": 3.1, "reason": "extra-row" },
+    "settings/paired": { "limit": 1.5, "reason": "honest-data" },
+    "settings/unlock": { "limit": 1, "reason": "wording" },
+    "history/week": { "limit": 0.9, "reason": "newer-sessions" },
+    "planning/all-done": { "limit": 0.7, "reason": "scrollbar" }
+  }
+}
