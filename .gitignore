@@ -6,3 +6,6 @@ research
 *.local
 plan.md
 prd.html
+apps/desktop/build
+apps/desktop/e2e-output
+apps/desktop/visual-output

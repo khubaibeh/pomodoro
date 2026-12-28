@@ -1,22 +1,24 @@
-import stylex from "@stylexjs/unplugin/vite";
-import { svelte } from "@sveltejs/vite-plugin-svelte";
-import { defineConfig, lazyPlugins } from "vite-plus";
+import { defineConfig } from "vite-plus";
+
+const databaseMessage =
+  "Only packages/db and the desktop database driver may talk to SQLite or Drizzle. Use the Db service.";
+
+const databasePaths = ["drizzle-orm", "drizzle-kit", "node:sqlite"].map((name) => ({
+  name,
+  message: databaseMessage,
+}));
+
+const databasePatterns = [{ group: ["drizzle-orm/*"], message: databaseMessage }];
 
 export default defineConfig({
-  root: "src/renderer",
-  base: "./",
-  build: {
-    outDir: "../../dist/renderer",
-    emptyOutDir: true,
-  },
   staged: {
     "*": "effect-tsgo vp check --fix",
   },
   fmt: {
-    ignorePatterns: ["dist/**", "release/**", "designs/**"],
+    ignorePatterns: ["**/dist/**", "**/release/**", "designs/**", "packages/db/drizzle/meta/**"],
   },
   lint: {
-    ignorePatterns: ["dist/**", "release/**", "designs/**"],
+    ignorePatterns: ["**/dist/**", "**/release/**", "designs/**"],
     categories: {
       correctness: "error",
       suspicious: "error",
@@ -24,15 +26,29 @@ export default defineConfig({
     },
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",
+      "no-console": "error",
+      "no-restricted-imports": ["error", { paths: databasePaths, patterns: databasePatterns }],
     },
     overrides: [
+      {
+        files: [
+          "packages/db/**",
+          "apps/desktop/src/main/db/driver.ts",
+          "apps/desktop/scripts/e2e/harness/data.ts",
+        ],
+        rules: {
+          "no-restricted-imports": "off",
+        },
+      },
       {
         files: ["**/*.svelte"],
         rules: {
           "no-restricted-imports": [
             "error",
             {
+              patterns: databasePatterns,
               paths: [
+                ...databasePaths,
                 {
                   name: "@stylexjs/stylex",
                   message:
@@ -47,5 +63,4 @@ export default defineConfig({
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
     options: { typeAware: true, typeCheck: true },
   },
-  plugins: lazyPlugins(() => [stylex(), svelte({ configFile: false })]),
 });

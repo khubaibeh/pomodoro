@@ -1,2 +1,2 @@
 vp staged
-effect-tsgo tsrs -p tsconfig.svelte.json --runExternalCode
+effect-tsgo tsrs -p apps/desktop/tsconfig.svelte.json --runExternalCode

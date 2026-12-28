@@ -4,7 +4,8 @@ import { ChildProcess } from "effect/process";
 import { createRequire } from "node:module";
 import { createServer } from "vite-plus";
 
-class MainBuildError extends Schema.TaggedError<MainBuildError>()("MainBuildError", {
+class BuildError extends Schema.TaggedError<BuildError>()("BuildError", {
+  script: Schema.String,
   exitCode: Schema.Number,
 }) {}
 
@@ -15,14 +16,15 @@ class DevServerUrlMissing extends Schema.TaggedError<DevServerUrlMissing>()(
 
 const output = { stdout: "inherit", stderr: "inherit" } as const;
 
-const buildMain = ChildProcess.make("bun", ["run", "build:main"], output).pipe(
-  Effect.flatMap((build) => build.exitCode),
-  Effect.filterOrFail(
-    (exitCode) => exitCode === 0,
-    (exitCode) => new MainBuildError({ exitCode }),
-  ),
-  Effect.scoped,
-);
+const bunRun = (script: string) =>
+  ChildProcess.make("bun", ["run", script], output).pipe(
+    Effect.flatMap((build) => build.exitCode),
+    Effect.filterOrFail(
+      (exitCode) => exitCode === 0,
+      (exitCode) => new BuildError({ script, exitCode }),
+    ),
+    Effect.scoped,
+  );
 
 const startDevServer = Effect.acquireRelease(
   Effect.promise(async () => {
@@ -35,7 +37,8 @@ const startDevServer = Effect.acquireRelease(
 );
 
 const program = Effect.gen(function* () {
-  yield* buildMain;
+  yield* bunRun("build:main");
+  yield* bunRun("build:preload");
   const server = yield* startDevServer;
   const url = yield* Effect.fromNullishOr(server.resolvedUrls?.local[0]).pipe(
     Effect.mapError(() => new DevServerUrlMissing()),
