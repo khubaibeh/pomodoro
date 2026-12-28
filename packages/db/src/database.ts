@@ -14,6 +14,14 @@ export class DbError extends Schema.TaggedError<DbError>()("DbError", {
   cause: Schema.Defect(),
 }) {}
 
+export class StateRejected extends Schema.TaggedError<
+  StateRejected,
+  { readonly brand: unique symbol }
+>()("StateRejected", {
+  operation: Schema.String,
+  issue: Schema.String,
+}) {}
+
 export const attempt = <A>(operation: string, run: () => PromiseLike<A>) =>
   Effect.tryPromise({
     try: async () => run(),

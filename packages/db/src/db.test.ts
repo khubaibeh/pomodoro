@@ -7,7 +7,7 @@ import {
   rateDay,
   setRecordDetails,
 } from "@pomodoro/core/history";
-import { type AppState, PresetId, initialState } from "@pomodoro/core/model";
+import { type AppState, PresetId, TaskId, initialState } from "@pomodoro/core/model";
 import { addPreset, deletePreset, updatePreset } from "@pomodoro/core/presets";
 import { makeSeedState } from "@pomodoro/core/seed";
 import {
@@ -20,10 +20,10 @@ import {
   toggleTask,
 } from "@pomodoro/core/tasks";
 import * as Engine from "@pomodoro/core/timer";
-import { Effect, Exit, Layer, Option, Result } from "effect";
+import { Effect, Layer, Option, Result } from "effect";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
-import { Database, type DbError } from "./database.ts";
+import { Database, type DbError, type StateRejected, attempt } from "./database.ts";
 import { Db, type DbApi } from "./db.ts";
 import { drizzleOver } from "./node.ts";
 import { migrate } from "./schema/migrate.ts";
@@ -42,13 +42,19 @@ const memory = Layer.effect(
   ).pipe(Effect.map(drizzleOver)),
 );
 
-const run = <A>(use: (db: DbApi) => Effect.Effect<A, DbError>) =>
+const run = <A>(use: (db: DbApi) => Effect.Effect<A, DbError | StateRejected, Database>) =>
   Effect.runPromise(
     Effect.gen(function* () {
       yield* migrate;
       return yield* use(yield* Db.make);
     }).pipe(Effect.provide(memory)),
   );
+
+const rawRun = (statement: string) =>
+  Effect.gen(function* () {
+    const database = yield* Database;
+    yield* attempt("test", () => database.run(statement));
+  });
 
 const at = <A>(items: ReadonlyArray<A>, index: number): A => {
   const item = items[index];
@@ -203,6 +209,20 @@ describe("db commits by group", () => {
       ]),
     );
   });
+
+  it("a deleted session that was waiting for review", async () => {
+    await run((db) =>
+      walk(db, initialState, [
+        (state) => Engine.startFocus(state, env),
+        (state) => Engine.endEarly(state, { ...env, now: t0 + 60_000 }),
+        (state) => {
+          const id = Engine.reviewId(state);
+          return id === undefined ? state : deleteRecord(state, id);
+        },
+        (state) => Engine.settle(Engine.startBreak(state, env), { ...env, now: t0 + 3_600_000 }),
+      ]),
+    );
+  });
 });
 
 describe("db transactions", () => {
@@ -211,30 +231,69 @@ describe("db transactions", () => {
     const outcome = await run((db) =>
       Effect.gen(function* () {
         yield* db.replace(seed);
+        yield* rawRun(
+          "create trigger no_steps before insert on steps begin select raise(abort, 'blocked'); end",
+        );
         const draft = { name: "Plan", project: "Work", due: "17:00", step: "First" };
         const withTask = success(addTask(seed, env, draft)).state;
-        const broken: AppState = { ...withTask, presetId: PresetId.make("missing") };
-        const exit = yield* Effect.exit(db.commit(seed, broken));
+        const renamed = success(
+          editTask(withTask, at(seed.tasks, 0).id, { ...draft, name: "Renamed" }),
+        );
+        const exit = yield* Effect.exit(db.commit(seed, Engine.setMode(renamed, "Flow")));
         return { exit, after: yield* stored(db) };
       }),
     );
-    expect(Exit.isFailure(outcome.exit)).toBe(true);
+    expect(outcome.exit).toMatchObject({ cause: { reasons: [{ error: { _tag: "DbError" } }] } });
     expect(outcome.after).toEqual(seed);
   });
+});
 
-  it("rejects a current preset that no longer exists", async () => {
-    const outcome = await run((db) =>
-      Effect.gen(function* () {
-        yield* db.replace(initialState);
-        const broken: AppState = {
-          ...initialState,
-          presets: [at(initialState.presets, 1)],
-        };
-        const exit = yield* Effect.exit(db.commit(initialState, broken));
-        return { exit, after: yield* stored(db) };
-      }),
-    );
-    expect(Exit.isFailure(outcome.exit)).toBe(true);
-    expect(outcome.after).toEqual(initialState);
-  });
+const rejected = (start: AppState, change: (state: AppState) => AppState) =>
+  run((db) =>
+    Effect.gen(function* () {
+      yield* db.replace(start);
+      const exit = yield* Effect.exit(db.commit(start, change(start)));
+      const replaced = yield* Effect.exit(db.replace(change(start)));
+      return { exit, replaced, after: yield* stored(db) };
+    }),
+  );
+
+describe("states that would not load", () => {
+  const seed = makeSeedState(t0, env.newId);
+  const firstTask = at(seed.tasks, 0);
+
+  const cases: ReadonlyArray<readonly [string, (state: AppState) => AppState]> = [
+    ["an empty project", (state) => ({ ...state, tasks: [{ ...firstTask, project: "" }] })],
+    [
+      "an untrimmed note",
+      (state) => ({ ...state, log: state.log.map((row) => ({ ...row, note: "note " })) }),
+    ],
+    [
+      "a negative start",
+      (state) => ({ ...state, log: state.log.map((row) => ({ ...row, start: -1 })) }),
+    ],
+    [
+      "a current preset that no longer exists",
+      (state) => ({ ...state, presets: [at(state.presets, 1)] }),
+    ],
+    ["a repeated task id", (state) => ({ ...state, tasks: [firstTask, firstTask] })],
+    [
+      "a current task that does not exist",
+      (state) => ({ ...state, taskId: TaskId.make("missing") }),
+    ],
+    [
+      "a preset id the state does not name",
+      (state) => ({ ...state, presetId: PresetId.make("missing") }),
+    ],
+  ];
+
+  for (const [name, change] of cases)
+    it(`refuses ${name} and keeps the last good state`, async () => {
+      const outcome = await rejected(seed, change);
+      for (const exit of [outcome.exit, outcome.replaced])
+        expect(exit).toMatchObject({
+          cause: { reasons: [{ error: { _tag: "StateRejected" } }] },
+        });
+      expect(outcome.after).toEqual(seed);
+    });
 });

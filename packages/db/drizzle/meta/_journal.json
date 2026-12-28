@@ -8,6 +8,27 @@
       "when": 1798447334047,
       "tag": "0000_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798454081427,
+      "tag": "0001_timer_states",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798454114389,
+      "tag": "0002_drop_notice",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798456452132,
+      "tag": "0003_row_checks",
+      "breakpoints": true
     }
   ]
 }

@@ -18,7 +18,7 @@ import {
 import { type SQL, and, eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import { type Edge, diffList, diffRecord, diffValues, layoutOf } from "./changes.ts";
-import { Database, DbError, type Sqlite, attempt, transaction } from "./database.ts";
+import { Database, DbError, type Sqlite, StateRejected, attempt, transaction } from "./database.ts";
 import {
   CompanionRow,
   type Progress,
@@ -48,9 +48,16 @@ import {
 
 export interface DbApi {
   readonly load: Effect.Effect<Option.Option<AppState>, DbError>;
-  readonly replace: (state: AppState) => Effect.Effect<void, DbError>;
-  readonly commit: (before: AppState, after: AppState) => Effect.Effect<void, DbError>;
-  readonly clear: Effect.Effect<void, DbError>;
+  readonly replace: (state: AppState) => Effect.Effect<void, DbError | StateRejected>;
+  readonly commit: (
+    before: AppState,
+    after: AppState,
+  ) => Effect.Effect<void, DbError | StateRejected>;
+  readonly clear: Effect.Effect<void, DbError | StateRejected>;
+  readonly check: (state: AppState) => Effect.Effect<void, StateRejected>;
+}
+
+interface Groups {
   readonly presets: {
     readonly list: Effect.Effect<ReadonlyArray<Preset>, DbError>;
     readonly insert: (preset: Preset, edge: Edge) => Effect.Effect<void, DbError>;
@@ -104,8 +111,6 @@ export interface DbApi {
     readonly save: (progress: Progress) => Effect.Effect<void, DbError>;
   };
 }
-
-type Groups = Omit<DbApi, "load" | "replace" | "commit" | "clear">;
 
 type Guard = <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>;
 
@@ -176,12 +181,16 @@ const timerColumns = {
   target: timerTable.target,
   banked: timerTable.banked,
   since: timerTable.since,
+  planWork: timerTable.planWork,
+  planRest: timerTable.planRest,
+  planLong: timerTable.planLong,
+  planEvery: timerTable.planEvery,
+  planAuto: timerTable.planAuto,
   taskId: timerTable.taskId,
   presetId: timerTable.presetId,
   mode: timerTable.mode,
   round: timerTable.round,
   review: timerTable.review,
-  notice: timerTable.notice,
 };
 
 const presetValues = (preset: Preset) => ({
@@ -555,6 +564,8 @@ const writeAll = (conn: Sqlite, state: AppState) =>
 const writeChanges = (groups: Groups, before: AppState, after: AppState) =>
   Effect.gen(function* () {
     const { presets, tasks, steps, sessions, habits, ratings, settings, companion, timer } = groups;
+    const nextProgress = progressOf(after);
+    if (!sameProgress(progressOf(before), nextProgress)) yield* timer.save(nextProgress);
     const presetChanges = diffList(before.presets, after.presets);
     for (const id of presetChanges.removed) yield* presets.remove(id);
     for (const change of presetChanges.changed) yield* presets.update(change.after);
@@ -599,11 +610,16 @@ const writeChanges = (groups: Groups, before: AppState, after: AppState) =>
       nextCompanion.celebratedStage !== lastCompanion.celebratedStage
     )
       yield* companion.save(nextCompanion);
-    const nextProgress = progressOf(after);
-    if (!sameProgress(progressOf(before), nextProgress)) yield* timer.save(nextProgress);
   });
 
 const unguarded: Guard = (effect) => effect;
+
+const loadable = (operation: string) => (state: AppState) =>
+  Schema.decodeUnknownEffect(AppState)(state).pipe(
+    Effect.mapError((cause) => new StateRejected({ operation, issue: cause.message })),
+  );
+
+const check: DbApi["check"] = (state) => Effect.asVoid(loadable("check")(state));
 
 const make = Effect.gen(function* () {
   const database = yield* Database;
@@ -633,14 +649,21 @@ const make = Effect.gen(function* () {
     return Option.some(yield* decodeAs("load", AppState)(candidate));
   });
 
-  const replace: DbApi["replace"] = (state) => transact("replace", (tx) => writeAll(tx, state));
+  const replace: DbApi["replace"] = (state) =>
+    loadable("replace")(state).pipe(
+      Effect.andThen(transact("replace", (tx) => writeAll(tx, state))),
+    );
 
   const commit: DbApi["commit"] = (before, after) =>
     before === after
       ? Effect.void
-      : transact("commit", (tx) => writeChanges(groupsOf(tx, unguarded), before, after));
+      : loadable("commit")(after).pipe(
+          Effect.andThen(
+            transact("commit", (tx) => writeChanges(groupsOf(tx, unguarded), before, after)),
+          ),
+        );
 
-  const api: DbApi = { load, replace, commit, clear: replace(initialState), ...groups };
+  const api: DbApi = { load, replace, commit, clear: replace(initialState), check };
   return api;
 });
 

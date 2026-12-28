@@ -3,7 +3,6 @@ import {
   DayKey,
   Millis,
   Mode,
-  Notice,
   Pet,
   Phase,
   PresetId,
@@ -15,6 +14,7 @@ import {
   Volume,
 } from "@pomodoro/core/model";
 import { Effect, Schema } from "effect";
+import { timerKinds } from "./schema/tables.ts";
 
 export const RatingRow = Schema.Struct({ day: DayKey, stars: Rating });
 
@@ -39,25 +39,26 @@ export const CompanionRow = Schema.Struct({ pet: Pet, celebratedStage: Schema.In
 export type CompanionRow = typeof CompanionRow.Type;
 
 export const TimerRow = Schema.Struct({
-  kind: Schema.Literals(["Idle", "Running", "Paused"]),
+  kind: Schema.Literals(timerKinds),
   phase: Schema.NullOr(Phase),
   startedAt: Schema.NullOr(Millis),
   target: Schema.NullOr(Millis),
   banked: Schema.NullOr(Millis),
   since: Schema.NullOr(Millis),
+  planWork: Schema.NullOr(Schema.Int),
+  planRest: Schema.NullOr(Schema.Int),
+  planLong: Schema.NullOr(Schema.Int),
+  planEvery: Schema.NullOr(Schema.Int),
+  planAuto: Schema.NullOr(Schema.Boolean),
   taskId: Schema.NullOr(TaskId),
   presetId: PresetId,
   mode: Mode,
   round: Schema.Int,
   review: Schema.NullOr(SessionId),
-  notice: Schema.NullOr(Notice),
 });
 export type TimerRow = typeof TimerRow.Type;
 
-export type Progress = Pick<
-  AppState,
-  "timer" | "taskId" | "presetId" | "mode" | "round" | "review" | "notice"
->;
+export type Progress = Pick<AppState, "timer" | "taskId" | "presetId" | "mode" | "round">;
 
 export const progressOf = (state: AppState): Progress => ({
   timer: state.timer,
@@ -65,8 +66,6 @@ export const progressOf = (state: AppState): Progress => ({
   presetId: state.presetId,
   mode: state.mode,
   round: state.round,
-  review: state.review,
-  notice: state.notice,
 });
 
 export const sameProgress = (left: Progress, right: Progress) =>
@@ -74,9 +73,7 @@ export const sameProgress = (left: Progress, right: Progress) =>
   left.taskId === right.taskId &&
   left.presetId === right.presetId &&
   left.mode === right.mode &&
-  left.round === right.round &&
-  left.review === right.review &&
-  left.notice === right.notice;
+  left.round === right.round;
 
 export const companionOf = (state: AppState): CompanionRow => ({
   pet: state.settings.pet,
@@ -117,39 +114,64 @@ const idleRun = {
   target: null,
   banked: null,
   since: null,
+  planWork: null,
+  planRest: null,
+  planLong: null,
+  planEvery: null,
+  planAuto: null,
 } as const;
 
-export const progressToRow = (progress: Progress): TimerRow => {
-  const { timer } = progress;
-  const run = Timer.guards.Idle(timer)
-    ? { kind: "Idle" as const, ...idleRun }
-    : {
-        kind: Timer.guards.Running(timer) ? ("Running" as const) : ("Paused" as const),
-        phase: timer.phase,
-        startedAt: timer.startedAt,
-        target: timer.target,
-        banked: timer.banked,
-        since: Timer.guards.Running(timer) ? timer.since : null,
-      };
+const runOf = (timer: Timer) => {
+  if (Timer.guards.Ready(timer)) return { kind: "Ready" as const, review: null, ...idleRun };
+  if (Timer.guards.BreakOver(timer))
+    return { kind: "BreakOver" as const, review: null, ...idleRun };
+  if (Timer.guards.AwaitingReview(timer))
+    return { kind: "AwaitingReview" as const, review: timer.id, ...idleRun };
   return {
-    ...run,
-    taskId: progress.taskId,
-    presetId: progress.presetId,
-    mode: progress.mode,
-    round: progress.round,
-    review: progress.review,
-    notice: progress.notice,
+    kind: Timer.guards.Running(timer) ? ("Running" as const) : ("Paused" as const),
+    review: null,
+    phase: timer.phase,
+    startedAt: timer.startedAt,
+    target: timer.target,
+    banked: timer.banked,
+    since: Timer.guards.Running(timer) ? timer.since : null,
+    planWork: timer.plan.work,
+    planRest: timer.plan.rest,
+    planLong: timer.plan.long,
+    planEvery: timer.plan.every,
+    planAuto: timer.plan.auto,
   };
 };
+
+export const progressToRow = (progress: Progress): TimerRow => ({
+  ...runOf(progress.timer),
+  taskId: progress.taskId,
+  presetId: progress.presetId,
+  mode: progress.mode,
+  round: progress.round,
+});
+
+const planOfRow = (row: TimerRow) =>
+  row.planWork === null
+    ? null
+    : {
+        work: row.planWork,
+        rest: row.planRest,
+        long: row.planLong,
+        every: row.planEvery,
+        auto: row.planAuto,
+      };
 
 export const progressOfRow = (row: TimerRow) =>
   Schema.decodeUnknownEffect(Timer)({
     _tag: row.kind,
+    id: row.review,
     phase: row.phase,
     startedAt: row.startedAt,
     target: row.target,
     banked: row.banked,
     since: row.since,
+    plan: planOfRow(row),
   }).pipe(
     Effect.map((timer): Progress => ({
       timer,
@@ -157,7 +179,5 @@ export const progressOfRow = (row: TimerRow) =>
       presetId: row.presetId,
       mode: row.mode,
       round: row.round,
-      review: row.review,
-      notice: row.notice,
     })),
   );
