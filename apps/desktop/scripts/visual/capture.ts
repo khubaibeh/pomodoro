@@ -1,4 +1,4 @@
-import { encodeAppStateJson, type AppState } from "@pomodoro/core/model";
+import type { AppState } from "@pomodoro/core/model";
 import { Effect, Option } from "effect";
 import type * as Scope from "effect/Scope";
 import { createRequire } from "node:module";
@@ -7,7 +7,7 @@ import * as NodeUrl from "node:url";
 import { appDir, miniTarget, type Running } from "../e2e/harness/app.ts";
 import { type Page, connectPage } from "../e2e/harness/cdp.ts";
 import { CheckError, waitFor } from "../e2e/harness/check.ts";
-import { inMain } from "../e2e/harness/page.ts";
+import { inMain, replaceState } from "../e2e/harness/page.ts";
 import type { Pair } from "./pairs.ts";
 
 export const designsDir = NodePath.resolve(appDir, "..", "..", "designs");
@@ -112,16 +112,14 @@ const reload = (page: Page, route: string) =>
       "the app reloads",
       truthy(
         page,
-        `window.visualStale !== true && document.readyState === "complete" && typeof window.companion?.loadState === "function" && document.querySelector("main") !== null`,
+        `window.visualStale !== true && document.readyState === "complete" && typeof window.companion?.loadSnapshot === "function" && document.querySelector("main") !== null`,
       ),
     );
   });
 
-const loadState = (running: Running, state: AppState, route: string) =>
+const applyState = (running: Running, state: AppState, route: string) =>
   Effect.gen(function* () {
-    yield* running.main.evaluate(
-      `window.companion.saveState(JSON.parse(${JSON.stringify(encodeAppStateJson(state))}))`,
-    );
+    yield* replaceState(running, state);
     yield* reload(running.main, route);
   });
 
@@ -155,7 +153,7 @@ const shootMini = (running: Running, size: Size) =>
 
 export const shootApp = (running: Running, pair: Pair, state: AppState, size: Size) =>
   Effect.gen(function* () {
-    yield* loadState(running, state, pair.route);
+    yield* applyState(running, state, pair.route);
     if (pair.surface === "mini") return yield* shootMini(running, size);
     yield* prepare(running.main, size);
     yield* fontsReady(running.main);

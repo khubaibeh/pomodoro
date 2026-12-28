@@ -13,15 +13,18 @@ import { type Pair, pairs } from "./pairs.ts";
 import { decodePng, encodePng } from "./png.ts";
 import { type Result, isOver, renderReport, worstFirst } from "./report.ts";
 
-class VisualFailed extends Schema.TaggedError<VisualFailed>()("VisualFailed", {
-  failed: Schema.Array(Schema.String),
-}) {}
+class VisualFailed extends Schema.TaggedError<VisualFailed, { readonly brand: unique symbol }>()(
+  "VisualFailed",
+  {
+    failed: Schema.Array(Schema.String),
+  },
+) {}
 
 const Thresholds = Schema.Struct({
-  limit: Schema.Number,
+  limit: Schema.Finite,
   pairs: Schema.Record(
     Schema.String,
-    Schema.Struct({ limit: Schema.Number, reason: Schema.String }),
+    Schema.Struct({ limit: Schema.Finite, reason: Schema.String }),
   ),
 });
 
@@ -109,7 +112,7 @@ const shootAll = (running: Running, seed: AppState, now: number, thresholds: Thr
 const check = (profile: string, now: number) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const thresholds = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Thresholds))(
+    const thresholds = yield* Schema.decodeEffect(Schema.fromJsonString(Thresholds))(
       yield* fs.readFileString(thresholdsPath),
     );
     const seed = makeSeedState(now, randomUUID);

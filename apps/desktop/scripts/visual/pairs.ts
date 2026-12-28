@@ -1,4 +1,5 @@
 import { type AppState, type Phase, Timer, minute } from "@pomodoro/core/model";
+import { currentPreset, planOf } from "@pomodoro/core/timer";
 import { Effect, Option, Schema } from "effect";
 import { find, submit, type } from "../e2e/harness/ax.ts";
 import type { Page } from "../e2e/harness/cdp.ts";
@@ -14,7 +15,7 @@ export interface Pair {
   readonly drive: (page: Page) => Effect.Effect<unknown, unknown>;
 }
 
-const Box = Schema.Struct({ model: Schema.Struct({ content: Schema.Array(Schema.Number) }) });
+const Box = Schema.Struct({ model: Schema.Struct({ content: Schema.Array(Schema.Finite) }) });
 
 const parseBox = Schema.decodeUnknownOption(Box);
 
@@ -43,7 +44,8 @@ const keep = (seed: AppState) => seed;
 const still = (_page: Page) => Effect.void;
 
 const running =
-  (phase: Phase, seconds: number, minutes: number) => (seed: AppState, now: number) => ({
+  (phase: Phase, seconds: number, minutes: number) =>
+  (seed: AppState, now: number): AppState => ({
     ...seed,
     timer: Timer.cases.Running.make({
       phase,
@@ -51,26 +53,31 @@ const running =
       since: now,
       banked: seconds * 1000,
       target: minutes * minute,
+      plan: planOf(currentPreset(seed)),
     }),
   });
 
 const paused =
-  (phase: Phase, seconds: number, minutes: number) => (seed: AppState, now: number) => ({
+  (phase: Phase, seconds: number, minutes: number) =>
+  (seed: AppState, now: number): AppState => ({
     ...seed,
     timer: Timer.cases.Paused.make({
       phase,
       startedAt: now - seconds * 1000,
       banked: seconds * 1000,
       target: minutes * minute,
+      plan: planOf(currentPreset(seed)),
     }),
   });
 
 const focus = running("Focus", 428, 25);
 
-const reviewing = (index: number) => (seed: AppState) => ({
-  ...seed,
-  review: seed.log[index]?.id ?? null,
-});
+const reviewing =
+  (index: number) =>
+  (seed: AppState): AppState => {
+    const row = seed.log[index];
+    return row ? { ...seed, timer: Timer.cases.AwaitingReview.make({ id: row.id }) } : seed;
+  };
 
 const noTasks = (seed: AppState): AppState => ({ ...seed, tasks: [], taskId: null, log: [] });
 
@@ -115,7 +122,7 @@ export const pairs: ReadonlyArray<Pair> = [
   main("session/break-over.html", "timer", (seed) => ({
     ...seed,
     round: 2,
-    notice: "BreakOver",
+    timer: Timer.cases.BreakOver.make({}),
   })),
   main("setup/modes.html", "timer", keep, (page) => tap(page, "Pomodoro")),
   main("setup/flow-mode.html", "timer", (seed, now) =>

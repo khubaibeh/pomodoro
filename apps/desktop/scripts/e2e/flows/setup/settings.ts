@@ -1,11 +1,11 @@
 import { makeSeedState } from "@pomodoro/core/seed";
 import { Effect, FileSystem, Option } from "effect";
 import { randomUUID } from "node:crypto";
-import { launch, withProfile } from "../harness/app.ts";
-import type { Page } from "../harness/cdp.ts";
-import { absent, find, press } from "../harness/ax.ts";
-import { ensure, step, waitFor } from "../harness/check.ts";
-import { readFile, store, storeWhen } from "../harness/page.ts";
+import { launch, withProfile } from "../../harness/app.ts";
+import type { Page } from "../../harness/cdp.ts";
+import { absent, find, press } from "../../harness/ax.ts";
+import { ensure, step, waitFor } from "../../harness/check.ts";
+import { readFile, store, storeWhen } from "../../harness/page.ts";
 
 const rootLight = (page: Page) =>
   page.evaluate(`(() => {

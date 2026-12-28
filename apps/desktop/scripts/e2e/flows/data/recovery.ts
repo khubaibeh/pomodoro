@@ -3,10 +3,10 @@ import { makeSeedState } from "@pomodoro/core/seed";
 import { Effect, FileSystem, Option, Schema } from "effect";
 import { randomUUID } from "node:crypto";
 import * as NodePath from "node:path";
-import { launch, withProfile } from "../harness/app.ts";
-import { ensure, step } from "../harness/check.ts";
-import { dataWhen, databaseFile, markNewer, readData, writeData } from "../harness/data.ts";
-import { readFile, store } from "../harness/page.ts";
+import { launch, withProfile } from "../../harness/app.ts";
+import { ensure, step } from "../../harness/check.ts";
+import { dataWhen, databaseFile, markNewer, readData, writeData } from "../../harness/data.ts";
+import { readFile, replaceState, store, storeWhen } from "../../harness/page.ts";
 
 const parseObject = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
@@ -99,9 +99,8 @@ const newerDatabase = (profile: string) =>
     const running = yield* launch(profile, "newer-database");
     const state = yield* store(running.main);
     yield* ensure(state.tasks.length === seeded.tasks.length, "The newer data loads read-only");
-    yield* running.main.evaluate(
-      "window.companion.loadState().then((state) => window.companion.saveState({ ...state, round: 3 }))",
-    );
+    yield* replaceState(running, { ...state, round: 3 });
+    yield* storeWhen(running.main, "the change reaches the window", (shown) => shown.round === 3);
     yield* running.shot("loaded");
     yield* running.close;
     const after = yield* fs.readFile(path);

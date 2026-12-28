@@ -1,10 +1,10 @@
 import { habitWeek } from "@pomodoro/core/habits";
 import { initialState } from "@pomodoro/core/model";
 import { Effect } from "effect";
-import { launch, withProfile } from "../harness/app.ts";
-import { press, shows, stateOf, submit, type } from "../harness/ax.ts";
-import { ensure, step } from "../harness/check.ts";
-import { store, storeWhen } from "../harness/page.ts";
+import { launch, withProfile } from "../../harness/app.ts";
+import { press, shows, stateOf, submit, type } from "../../harness/ax.ts";
+import { ensure, step } from "../../harness/check.ts";
+import { store, storeWhen } from "../../harness/page.ts";
 
 const taskName = "Plan the week";
 

@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import type { AppState } from "@pomodoro/core/model";
-import { fixedNowVar } from "../../../src/preload/api.ts";
+import { fixedNowVar, testHooksVar } from "../../../src/preload/api.ts";
 import { type Page, connectPage } from "./cdp.ts";
 import { CheckError, waitFor } from "./check.ts";
 import { writeData } from "./data.ts";
@@ -110,7 +110,7 @@ export const launch = (profile: string, scenario: string, options: LaunchOptions
       ],
       {
         cwd: appDir,
-        env: { ...childEnv(), POMODORO_E2E_CSV: csvPath, ...clockEnv },
+        env: { ...childEnv(), POMODORO_E2E_CSV: csvPath, [testHooksVar]: "true", ...clockEnv },
         extendEnv: false,
         stdout: "ignore",
         stderr: "ignore",
@@ -162,7 +162,7 @@ export const launch = (profile: string, scenario: string, options: LaunchOptions
       "the app loads its state",
       main
         .evaluate(
-          `document.readyState === "complete" && typeof window.companion?.loadState === "function" && (document.body?.childElementCount ?? 0) > 0`,
+          `document.readyState === "complete" && typeof window.companion?.loadSnapshot === "function" && (document.body?.childElementCount ?? 0) > 0`,
         )
         .pipe(Effect.map((ready) => (ready === true ? Option.some(true) : Option.none()))),
     );
@@ -212,7 +212,9 @@ export const withProfile = <A, E, R>(use: (profile: string) => Effect.Effect<A, 
       (profile) =>
         fs.remove(profile, { recursive: true }).pipe(
           Effect.retry({ schedule: Schedule.spaced("500 millis"), times: 10 }),
-          Effect.catchCause((cause) => Effect.logWarning("Could not remove a test profile", cause)),
+          Effect.catchTag("PlatformError", (error) =>
+            Effect.logWarning("Could not remove a test profile", error),
+          ),
         ),
     );
   });

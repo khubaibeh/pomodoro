@@ -3,10 +3,10 @@ import type { AppState } from "@pomodoro/core/model";
 import { makeSeedState } from "@pomodoro/core/seed";
 import { Effect } from "effect";
 import { randomUUID } from "node:crypto";
-import { launch, withProfile } from "../harness/app.ts";
-import { find, press, shows, stateOf, type } from "../harness/ax.ts";
-import { ensure, step } from "../harness/check.ts";
-import { store, storeWhen } from "../harness/page.ts";
+import { launch, withProfile } from "../../harness/app.ts";
+import { find, press, shows, stateOf, type } from "../../harness/ax.ts";
+import { ensure, step } from "../../harness/check.ts";
+import { store, storeWhen } from "../../harness/page.ts";
 
 const entryName = "Call with Sam";
 

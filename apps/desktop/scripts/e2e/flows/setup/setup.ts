@@ -1,9 +1,9 @@
 import { type AppState, PresetId, initialState } from "@pomodoro/core/model";
 import { Effect } from "effect";
-import { launch, withProfile } from "../harness/app.ts";
-import { press, shows, slide, stateOf, type } from "../harness/ax.ts";
-import { step } from "../harness/check.ts";
-import { storeWhen } from "../harness/page.ts";
+import { launch, withProfile } from "../../harness/app.ts";
+import { press, shows, slide, stateOf, type } from "../../harness/ax.ts";
+import { step } from "../../harness/check.ts";
+import { storeWhen } from "../../harness/page.ts";
 
 const modes = ["Countdown", "Stopwatch", "Flow", "Pomodoro"] as const;
 

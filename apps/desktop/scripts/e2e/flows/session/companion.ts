@@ -2,10 +2,10 @@ import { roomStage, earnedPoints } from "@pomodoro/core/companion";
 import { makeSeedState } from "@pomodoro/core/seed";
 import { Effect } from "effect";
 import { randomUUID } from "node:crypto";
-import { launch, withProfile } from "../harness/app.ts";
-import { absent, find, press, stateOf } from "../harness/ax.ts";
-import { ensure, step } from "../harness/check.ts";
-import { storeWhen } from "../harness/page.ts";
+import { launch, withProfile } from "../../harness/app.ts";
+import { absent, find, press, stateOf } from "../../harness/ax.ts";
+import { ensure, step } from "../../harness/check.ts";
+import { storeWhen } from "../../harness/page.ts";
 
 const flow = (profile: string) =>
   Effect.gen(function* () {

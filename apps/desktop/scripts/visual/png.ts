@@ -1,9 +1,12 @@
 import { Effect, Schema } from "effect";
 import * as NodeZlib from "node:zlib";
 
-export class PngError extends Schema.TaggedError<PngError>()("PngError", {
-  message: Schema.String,
-}) {}
+export class PngError extends Schema.TaggedError<PngError, { readonly brand: unique symbol }>()(
+  "PngError",
+  {
+    message: Schema.String,
+  },
+) {}
 
 export interface Image {
   readonly width: number;

@@ -2,15 +2,15 @@ import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Cause, Console, Effect, Exit, FileSystem, Schema } from "effect";
 import { ChildProcess } from "effect/process";
 import { Build, appDir, outputDir, packagedExe } from "./harness/app.ts";
-import { blocked } from "./flows/blocked.ts";
-import { clock } from "./flows/clock.ts";
-import { companion } from "./flows/companion.ts";
-import { coreLoop } from "./flows/core-loop.ts";
-import { history } from "./flows/history.ts";
-import { planning } from "./flows/planning.ts";
-import { recovery } from "./flows/recovery.ts";
-import { settings } from "./flows/settings.ts";
-import { setup } from "./flows/setup.ts";
+import { blocked } from "./flows/session/blocked.ts";
+import { clock } from "./flows/session/clock.ts";
+import { companion } from "./flows/session/companion.ts";
+import { coreLoop } from "./flows/session/core-loop.ts";
+import { history } from "./flows/data/history.ts";
+import { planning } from "./flows/data/planning.ts";
+import { recovery } from "./flows/data/recovery.ts";
+import { settings } from "./flows/setup/settings.ts";
+import { setup } from "./flows/setup/setup.ts";
 
 class E2eFailed extends Schema.TaggedError<E2eFailed>()("E2eFailed", {
   failed: Schema.Array(Schema.String),

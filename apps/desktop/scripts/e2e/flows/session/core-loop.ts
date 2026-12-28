@@ -2,12 +2,12 @@ import { type AppState, PresetId, initialState } from "@pomodoro/core/model";
 import * as Engine from "@pomodoro/core/timer";
 import { Effect, FileSystem, Option } from "effect";
 import * as NodePath from "node:path";
-import { type Running, launch, miniTarget, outputDir, withProfile } from "../harness/app.ts";
-import { connectPage } from "../harness/cdp.ts";
-import { ensure, step, waitFor } from "../harness/check.ts";
-import { has, press, submit, type } from "../harness/ax.ts";
-import { dataWhen, databaseFile } from "../harness/data.ts";
-import { go, storeWhen } from "../harness/page.ts";
+import { type Running, launch, miniTarget, outputDir, withProfile } from "../../harness/app.ts";
+import { connectPage } from "../../harness/cdp.ts";
+import { ensure, step, waitFor } from "../../harness/check.ts";
+import { has, press, submit, type } from "../../harness/ax.ts";
+import { dataWhen, databaseFile } from "../../harness/data.ts";
+import { go, storeWhen } from "../../harness/page.ts";
 
 const taskName = "Check the core loop";
 
@@ -44,7 +44,7 @@ const focus = ({ main, shot }: Running) =>
     const done = yield* storeWhen(
       main,
       "focus time is up",
-      (state) => state.review !== null,
+      (state) => Engine.isAwaitingReview(state),
       "30 seconds",
     );
     const row = done.log[0];
@@ -61,16 +61,11 @@ const review = ({ main, shot }: Running) =>
     const saved = yield* storeWhen(
       main,
       "the review is saved and the break runs",
-      (state) => state.review === null && Engine.currentPhase(state) === "Break",
+      (state) => !Engine.isAwaitingReview(state) && Engine.currentPhase(state) === "Break",
     );
     yield* ensure(saved.log[0]?.note === note, "The note is on the log row");
     yield* shot("4-break");
-    yield* storeWhen(
-      main,
-      "the break is over",
-      (state) => state.notice === "BreakOver" && !Engine.isActive(state),
-      "20 seconds",
-    );
+    yield* storeWhen(main, "the break is over", (state) => Engine.isBreakOver(state), "20 seconds");
     yield* shot("5-break-over");
   });
 
@@ -119,7 +114,7 @@ const loop = (profile: string) =>
         profile,
         "the database holds the finished loop",
         (state) =>
-          state.notice === "BreakOver" &&
+          Engine.isBreakOver(state) &&
           state.log.length === 1 &&
           state.log[0]?.note === note &&
           state.tasks.some((task) => task.name === taskName),
