@@ -15,6 +15,7 @@
   import CheckButton from "../../components/toggle/CheckButton.svelte";
   import StepToggle from "../../components/toggle/StepToggle.svelte";
   import { app } from "../../state/app.svelte.ts";
+  import { focusStart } from "../session/focus-start.svelte.ts";
   import { router } from "../shell/router.svelte.ts";
   import { longDate } from "../shell/view.ts";
   import NewTaskForm from "./NewTaskForm.svelte";
@@ -33,8 +34,7 @@
   );
 
   const focus = (id: (typeof app.tasks)[number]["id"]): void => {
-    app.startFocus(id);
-    router.go("timer");
+    focusStart.start(id, () => router.go("timer"));
   };
 </script>
 

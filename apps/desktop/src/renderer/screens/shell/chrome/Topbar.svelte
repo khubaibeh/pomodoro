@@ -1,12 +1,12 @@
 <script lang="ts">
-  import Button from "../../components/button/Button.svelte";
-  import { common } from "../../components/shared/common.styles.ts";
-  import Icon from "../../components/icon/Icon.svelte";
-  import IconButton from "../../components/button/IconButton.svelte";
-  import { app } from "../../state/app.svelte.ts";
-  import { router, titleOf } from "./router.svelte.ts";
-  import { timerLayout } from "../session/agenda/layout.svelte.ts";
-  import { attrs, shell } from "./shell.styles.ts";
+  import Button from "../../../components/button/Button.svelte";
+  import { common } from "../../../components/shared/common.styles.ts";
+  import Icon from "../../../components/icon/Icon.svelte";
+  import IconButton from "../../../components/button/IconButton.svelte";
+  import { app } from "../../../state/app.svelte.ts";
+  import { router, titleOf } from "../router.svelte.ts";
+  import { timerLayout } from "../../session/agenda/layout.svelte.ts";
+  import { attrs, shell } from "../shell.styles.ts";
 </script>
 
 <header {...attrs(shell.topbar)}>

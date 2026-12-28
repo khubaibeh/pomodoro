@@ -2,17 +2,17 @@
   import Dial from "../../components/timer/Dial.svelte";
   import { app } from "../../state/app.svelte.ts";
   import { useFrameClock } from "../../components/timer/frame-clock.svelte.ts";
-  import { liveFraction, needsFrames, phaseName } from "../shell/view.ts";
+  import { liveFraction, needsFrames } from "../shell/view.ts";
   import Agenda from "./agenda/Agenda.svelte";
   import ChooseTaskDialog from "./sheets/ChooseTaskDialog.svelte";
-  import Controls from "./Controls.svelte";
-  import Hints from "./Hints.svelte";
+  import Controls from "./stage/Controls.svelte";
+  import Hints from "./stage/Hints.svelte";
   import { timerLayout } from "./agenda/layout.svelte.ts";
   import ModeDialog from "./sheets/ModeDialog.svelte";
-  import Rounds from "./Rounds.svelte";
+  import Rounds from "./stage/Rounds.svelte";
   import SessionControlsDialog from "./sheets/SessionControlsDialog.svelte";
-  import SetupPill from "./SetupPill.svelte";
-  import TimerHead from "./TimerHead.svelte";
+  import SetupPill from "./stage/SetupPill.svelte";
+  import TimerHead from "./stage/TimerHead.svelte";
   import { attrs, stage } from "./session.styles.ts";
 
   type Sheet = "none" | "choose" | "controls" | "modes";
@@ -27,7 +27,7 @@
   const close = (): void => show("none");
 
   const dialLabel = $derived(
-    app.isActive ? phaseName() : app.isCountUp ? "Count up" : `${app.preset.work} min focus`,
+    app.isActive ? app.phaseLabel : app.traits.countUp ? "Count up" : `${app.plan.work} min focus`,
   );
   const clock = useFrameClock(needsFrames, app.time);
   const progress = $derived(liveFraction(clock));

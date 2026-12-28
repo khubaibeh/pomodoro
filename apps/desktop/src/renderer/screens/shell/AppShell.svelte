@@ -1,17 +1,17 @@
 <script lang="ts">
-  import type { SessionId } from "@pomodoro/core/model";
   import LiveStatus from "../../components/feedback/LiveStatus.svelte";
   import { app } from "../../state/app.svelte.ts";
   import UnlockedDialog from "../companion/UnlockedDialog.svelte";
+  import ConfirmDialog from "../../components/overlay/ConfirmDialog.svelte";
+  import { focusStart } from "../session/focus-start.svelte.ts";
   import BlockedScreen from "../setup/BlockedScreen.svelte";
-  import Rail from "./Rail.svelte";
+  import Rail from "./chrome/Rail.svelte";
   import { router, screenOf } from "./router.svelte.ts";
   import { attrs, shell } from "./shell.styles.ts";
   import { readShortcut } from "./shortcuts.ts";
-  import Topbar from "./Topbar.svelte";
+  import StorageBanner from "./chrome/StorageBanner.svelte";
+  import Topbar from "./chrome/Topbar.svelte";
   import { phaseAnnouncement } from "./view.ts";
-
-  let announced: SessionId | undefined;
 
   const Screen = $derived(screenOf(router.route));
   const unlocked = $derived(
@@ -29,20 +29,13 @@
 
   $effect(() => app.onShowReview(() => router.go("review")));
 
-  $effect(() => {
-    const pending = app.review?.id;
-    if (pending !== undefined && pending !== announced) router.go("review");
-    else if (pending === undefined && router.route === "review") router.go("timer");
-    announced = pending;
-  });
-
   const onkeydown = (event: KeyboardEvent): void => {
     const shortcut = readShortcut(event);
     if (shortcut === undefined) return;
     if (shortcut === "toggle") {
       if (router.route !== "timer") return;
       event.preventDefault();
-      app.toggle();
+      focusStart.toggle();
     } else if (shortcut === "mini") {
       app.openMini();
     } else {
@@ -59,6 +52,7 @@
   <Rail />
   <div {...attrs(shell.main)}>
     <Topbar />
+    <StorageBanner />
     {#key Screen}
       <main {...attrs(shell.panes)}>
         <Screen />
@@ -71,3 +65,13 @@
   <BlockedScreen hit={app.blocked} onclose={backToFocus} />
 {/if}
 <UnlockedDialog item={app.blocked ? undefined : unlocked} />
+<ConfirmDialog
+  open={focusStart.asking}
+  title="Start without rating?"
+  text="Your last session stays in the log without stars or a note."
+  icon="sparkle"
+  confirmLabel="Start focus"
+  cancelLabel="Cancel"
+  onconfirm={focusStart.confirm}
+  onclose={focusStart.cancel}
+/>

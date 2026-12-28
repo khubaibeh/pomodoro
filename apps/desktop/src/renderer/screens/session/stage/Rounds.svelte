@@ -1,20 +1,18 @@
 <script lang="ts">
-  import { app } from "../../state/app.svelte.ts";
-  import { attrs, stage } from "./session.styles.ts";
+  import { app } from "../../../state/app.svelte.ts";
+  import { attrs, stage } from "../session.styles.ts";
 
-  const every = $derived(app.preset.every);
+  const every = $derived(app.plan.every);
   const done = $derived(
     app.isBreak ? app.round % every || (app.round ? every : 0) : app.round % every,
   );
   const dots = $derived(Array.from({ length: Math.min(8, every) }, (_, i) => i));
   const summary = $derived(
-    app.isBreak || app.notice !== null
-      ? `${done} of ${every} rounds done`
-      : `Round ${done + 1} of ${every}`,
+    app.isBreak ? `${done} of ${every} rounds done` : `Round ${done + 1} of ${every}`,
   );
 </script>
 
-{#if app.mode === "Pomodoro"}
+{#if app.traits.rounds}
   <div {...attrs(stage.rounds)}>
     {#each dots as i (i)}
       <i

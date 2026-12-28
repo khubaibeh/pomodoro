@@ -1,7 +1,7 @@
 <script lang="ts">
-  import Kbd from "../../components/display/Kbd.svelte";
-  import { actionLabel } from "../shell/view.ts";
-  import { attrs, stage } from "./session.styles.ts";
+  import Kbd from "../../../components/display/Kbd.svelte";
+  import { actionLabel } from "../../shell/view.ts";
+  import { attrs, stage } from "../session.styles.ts";
 </script>
 
 <div {...attrs(stage.hints)}>

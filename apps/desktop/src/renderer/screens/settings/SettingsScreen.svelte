@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { Effect } from "effect";
   import type { Snippet } from "svelte";
-  import Notice from "../../components/feedback/Notice.svelte";
   import Page from "../../components/layout/Page.svelte";
   import Item from "../../components/list/Item.svelte";
   import LeadIcon from "../../components/list/LeadIcon.svelte";
@@ -12,22 +10,15 @@
   import { app } from "../../state/app.svelte.ts";
   import { router } from "../shell/router.svelte.ts";
   import ConfirmDialog from "../../components/overlay/ConfirmDialog.svelte";
+  import { keepsChanges } from "@pomodoro/core/status";
+  import CsvStatus from "./CsvStatus.svelte";
+  import { watcherLabel } from "./watcher.ts";
   import { attrs, groups } from "./settings.styles.ts";
 
-  let status = $state("");
   let clearing = $state(false);
 
-  const exportCsv = (): void => {
-    status = "";
-    app.runFork(
-      Effect.map(
-        Effect.promise(() => app.exportCsv()),
-        (saved) => {
-          status = saved ? "CSV saved." : "";
-        },
-      ),
-    );
-  };
+  const kept = $derived(keepsChanges(app.storage));
+  const protection = $derived(watcherLabel(app.protection) ?? (app.settings.quiet ? "On" : "Off"));
 </script>
 
 {#snippet group(title: string, rows: Snippet)}
@@ -71,7 +62,7 @@
   <LinkRow
     title="Focus protection"
     icon="shield"
-    value={app.settings.quiet ? "On" : "Off"}
+    value={protection}
     onclick={() => router.go("protection")}
   />
 {/snippet}
@@ -86,7 +77,7 @@
 {/snippet}
 
 {#snippet data()}
-  <Item title="Export CSV" onclick={exportCsv}>
+  <Item title="Export CSV" onclick={app.exportCsv}>
     {#snippet lead()}<LeadIcon name="download" />{/snippet}
     {#snippet meta()}All sessions with start, end, rating and note{/snippet}
   </Item>
@@ -107,19 +98,17 @@
   {@render group("Focus", focus)}
   {@render group("Devices", devices)}
   {@render group("Data", data)}
-  <div role="status">
-    {#if status}
-      <div {...attrs(groups.notice)}>
-        <Notice icon="check" tone="success" text={status} />
-      </div>
-    {/if}
-  </div>
+  <CsvStatus />
 </Page>
 
 <ConfirmDialog
   open={clearing}
   title="Clear all data?"
-  text="Sessions, tasks, habits, presets and your room leave this PC. You can't undo this."
+  text={
+    kept
+      ? "Sessions, tasks, habits, presets and your room leave this PC. You can't undo this."
+      : "Companion can't save right now, so this clears what you see but won't be kept after you quit."
+  }
   icon="trash"
   confirmLabel="Clear all data"
   onconfirm={() => {

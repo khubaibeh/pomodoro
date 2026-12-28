@@ -1,13 +1,14 @@
 <script lang="ts">
-  import Button from "../../components/button/Button.svelte";
-  import { app } from "../../state/app.svelte.ts";
-  import { attrs, stage } from "./session.styles.ts";
+  import Button from "../../../components/button/Button.svelte";
+  import { app } from "../../../state/app.svelte.ts";
+  import { focusStart } from "../focus-start.svelte.ts";
+  import { attrs, stage } from "../session.styles.ts";
 
   type Props = { onmore: () => void };
 
   let { onmore }: Props = $props();
 
-  const breakOver = $derived(app.notice === "BreakOver");
+  const breakOver = $derived(app.isBreakOver);
 </script>
 
 <div {...attrs(stage.controls)}>
@@ -26,11 +27,13 @@
       size="xl"
       icon="play"
       xstyle={stage.mainButton}
-      onclick={() => app.startFocus()}
+      onclick={() => focusStart.start()}
     />
   {:else}
     {#if app.isBreak}
-      <Button label="Skip" size="lg" icon="skip" xstyle={stage.sideButton} onclick={app.skip} />
+      {#if app.canSkip}
+        <Button label="Skip" size="lg" icon="skip" xstyle={stage.sideButton} onclick={app.skip} />
+      {/if}
     {:else}
       <Button
         label="More"

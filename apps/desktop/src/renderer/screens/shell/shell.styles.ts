@@ -123,6 +123,20 @@ export const shell = stylex.create({
   liveRing: {
     gridRow: "span 2",
   },
+  reviewMark: {
+    width: 28,
+    height: 28,
+    display: "grid",
+    placeItems: "center",
+    borderRadius: radius.full,
+    backgroundColor: colors.accentSoft,
+    color: colors.accent,
+  },
+  reviewText: {
+    fontSize: text.sm,
+    fontWeight: weight.semibold,
+    display: { default: null, [compact]: "none" },
+  },
   liveLabel: {
     fontSize: text.xs,
     color: colors.text2,
@@ -192,6 +206,12 @@ export const shell = stylex.create({
   },
   back: {
     marginLeft: "-12px",
+  },
+  banner: {
+    flex: "none",
+    paddingTop: space.s3,
+    paddingRight: space.s4,
+    paddingLeft: { default: "36px", [compact]: "24px", [narrow]: "20px" },
   },
   crumbs: {
     display: "flex",

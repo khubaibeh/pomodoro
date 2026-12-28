@@ -8,7 +8,7 @@
   import List from "../../components/list/List.svelte";
   import SwitchRow from "../../components/list/SwitchRow.svelte";
   import type { SoundChannel } from "../../audio/sound.ts";
-  import { app } from "../../state/app.svelte.ts";
+  import { Preview, app } from "../../state/app.svelte.ts";
   import { attrs, mix } from "./setup.styles.ts";
 
   const channels: ReadonlyArray<{ id: SoundChannel; name: string; icon: IconName }> = [
@@ -17,18 +17,13 @@
     { id: "brown", name: "Brown noise", icon: "wave" },
   ];
 
-  let dragging = $state.raw<{ readonly channel: SoundChannel; readonly level: number }>();
-
-  const levelOf = (channel: SoundChannel): number =>
-    dragging?.channel === channel ? dragging.level : app.settings.mix[channel];
+  const mixNow = $derived(Preview.$is("Mix")(app.preview) ? app.preview.mix : app.settings.mix);
 
   const drag = (channel: SoundChannel, level: number): void => {
-    dragging = { channel, level };
-    app.previewMix({ ...app.settings.mix, [channel]: level });
+    app.previewMix({ ...mixNow, [channel]: level });
   };
 
   const setLevel = (channel: SoundChannel, level: number): void => {
-    dragging = undefined;
     app.updateSettings({ mix: { ...app.settings.mix, [channel]: level } });
   };
 </script>
@@ -40,7 +35,7 @@
 >
   <div>
     {#each channels as channel (channel.id)}
-      {const level = $derived(levelOf(channel.id))}
+      {const level = $derived(mixNow[channel.id])}
       <div {...attrs(mix.row)}>
         <LeadIcon name={channel.icon} xstyle={mix.icon} />
         <span {...attrs(mix.name)}>{channel.name}</span>

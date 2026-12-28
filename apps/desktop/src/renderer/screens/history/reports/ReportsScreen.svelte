@@ -16,6 +16,7 @@
   import { starPath } from "../../../components/rating/rating.ts";
   import { common } from "../../../components/shared/common.styles.ts";
   import { app } from "../../../state/app.svelte.ts";
+  import CsvStatus from "../../settings/CsvStatus.svelte";
   import { router } from "../../shell/router.svelte.ts";
   import Timeline from "../log/Timeline.svelte";
   import { logView } from "../selection.svelte.ts";
@@ -82,6 +83,7 @@
       <p {...attrs(report.empty)}>No sessions in this period.</p>
     {/if}
   </Section>
+  <CsvStatus />
 </Page>
 <Inspector label="By project" title="By project" caption={label} spacing="tight">
   <div>

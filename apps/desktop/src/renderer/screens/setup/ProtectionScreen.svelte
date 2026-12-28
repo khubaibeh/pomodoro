@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { BlockedCategory } from "@pomodoro/core/blocking";
+  import { Watcher } from "@pomodoro/core/status";
+  import Badge from "../../components/badge/Badge.svelte";
   import Button from "../../components/button/Button.svelte";
   import Notice from "../../components/feedback/Notice.svelte";
   import type { IconName } from "../../components/icon/icons.ts";
@@ -8,6 +10,7 @@
   import List from "../../components/list/List.svelte";
   import SwitchRow from "../../components/list/SwitchRow.svelte";
   import { app } from "../../state/app.svelte.ts";
+  import { watcherBadge } from "../settings/watcher.ts";
   import BlockedScreen from "./BlockedScreen.svelte";
   import { attrs, page } from "./setup.styles.ts";
 
@@ -24,10 +27,19 @@
 
   let previewing = $state(false);
 
+  const status = $derived(watcherBadge(app.protection));
+  const failure = $derived(
+    Watcher.guards.Failed(app.protection) ? app.protection.reason : undefined,
+  );
+
   const setBlocked = (category: BlockedCategory, on: boolean): void => {
     app.updateSettings({ blocked: { ...app.settings.blocked, [category]: on } });
   };
 </script>
+
+{#snippet watchState()}
+  {#if status}<Badge label={status.label} tone={status.tone} />{/if}
+{/snippet}
 
 <Page title="Focus protection" sub="Keep distractions away while a session runs." width="narrow">
   <List>
@@ -39,7 +51,12 @@
       onchange={(on) => app.updateSettings({ quiet: on })}
     />
   </List>
-  <Section title="Block during focus">
+  <Section title="Block during focus" action={status ? watchState : undefined}>
+    {#if failure !== undefined}
+      <div {...attrs(page.alert)}>
+        <Notice icon="alert" tone="danger" text={`Blocking stopped: ${failure}`} />
+      </div>
+    {/if}
     <List>
       {#each groups as group (group.id)}
         <SwitchRow

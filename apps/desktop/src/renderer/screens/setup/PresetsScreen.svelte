@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { Preset } from "@pomodoro/core/model";
+  import Notice from "../../components/feedback/Notice.svelte";
   import Icon from "../../components/icon/Icon.svelte";
   import Page from "../../components/layout/Page.svelte";
   import { common } from "../../components/shared/common.styles.ts";
   import { app } from "../../state/app.svelte.ts";
   import { router } from "../shell/router.svelte.ts";
-  import { attrs, presets } from "./setup.styles.ts";
+  import { attrs, page, presets } from "./setup.styles.ts";
 
   const segments = (preset: Preset) => {
     const count = Math.min(4, preset.every);
@@ -18,17 +19,29 @@
 </script>
 
 <Page title="Presets" sub="Choose how long you focus and rest." width="narrow">
+  {#if app.isActive}
+    <div {...attrs(page.alert)}>
+      <Notice icon="lock" text="You can switch presets when this session ends." />
+    </div>
+  {/if}
   <div {...attrs(presets.grid)}>
     {#each app.presets as preset (preset.id)}
       {const chosen = $derived(preset.id === app.preset.id)}
       <button
         type="button"
         aria-pressed={chosen}
+        disabled={app.isActive}
         onclick={() => {
           app.choosePreset(preset.id);
           router.go("timer");
         }}
-        {...attrs(common.pressable, common.focusRing, presets.card, chosen && presets.chosen)}
+        {...attrs(
+          common.pressable,
+          common.focusRing,
+          presets.card,
+          chosen && presets.chosen,
+          app.isActive && !chosen && presets.locked,
+        )}
       >
         <b {...attrs(presets.name)}>{preset.name}</b>
         <span aria-hidden="true" {...attrs(presets.bar)}>

@@ -1,16 +1,16 @@
 <script lang="ts">
   import { pointsPerStage } from "@pomodoro/core/companion";
-  import { common } from "../../components/shared/common.styles.ts";
-  import Companion from "../../components/companion/Companion.svelte";
-  import Icon from "../../components/icon/Icon.svelte";
-  import type { IconName } from "../../components/icon/icons.ts";
-  import Meter from "../../components/display/Meter.svelte";
-  import Ring from "../../components/timer/Ring.svelte";
-  import { useFrameClock } from "../../components/timer/frame-clock.svelte.ts";
-  import { liveFraction, needsFrames } from "./view.ts";
-  import { app } from "../../state/app.svelte.ts";
-  import { router, type Route } from "./router.svelte.ts";
-  import { attrs, shell } from "./shell.styles.ts";
+  import { common } from "../../../components/shared/common.styles.ts";
+  import Companion from "../../../components/companion/Companion.svelte";
+  import Icon from "../../../components/icon/Icon.svelte";
+  import type { IconName } from "../../../components/icon/icons.ts";
+  import Meter from "../../../components/display/Meter.svelte";
+  import Ring from "../../../components/timer/Ring.svelte";
+  import { useFrameClock } from "../../../components/timer/frame-clock.svelte.ts";
+  import { liveFraction, needsFrames } from "../view.ts";
+  import { app } from "../../../state/app.svelte.ts";
+  import { router, type Route } from "../router.svelte.ts";
+  import { attrs, shell } from "../shell.styles.ts";
 
   type NavLink = { route: Route; label: string; icon: IconName; kids: ReadonlyArray<Route> };
 
@@ -48,6 +48,7 @@
 
   const open = $derived(app.tasks.filter((task) => !task.done).length);
   const showLive = $derived(app.isActive && router.route !== "timer" && router.route !== "review");
+  const showReview = $derived(app.isAwaitingReview && router.route !== "review");
   const clock = useFrameClock(() => showLive && needsFrames(), app.time);
   const remaining = $derived(1 - liveFraction(clock));
 </script>
@@ -79,7 +80,18 @@
     {#each group.links as link (link.route)}{@render navLink(link)}{/each}
   {/each}
   <span {...attrs(common.spacer)}></span>
-  {#if showLive}
+  {#if showReview}
+    <button
+      type="button"
+      title="Rate your session"
+      onclick={() => router.go("review")}
+      {...attrs(common.pressable, common.focusRing, shell.liveCard)}
+    >
+      <span {...attrs(shell.liveRing, shell.reviewMark)}><Icon name="sparkle" size={18} /></span>
+      <span {...attrs(shell.liveLabel)}>Session complete</span>
+      <b {...attrs(shell.reviewText)}>Rate it</b>
+    </button>
+  {:else if showLive}
     <button
       type="button"
       title="Back to timer"

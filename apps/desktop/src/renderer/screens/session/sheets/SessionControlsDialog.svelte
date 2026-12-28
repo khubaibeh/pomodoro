@@ -6,6 +6,7 @@
   import List from "../../../components/list/List.svelte";
   import type { IconName } from "../../../components/icon/icons.ts";
   import { app } from "../../../state/app.svelte.ts";
+  import { skipLabel } from "../../shell/view.ts";
   import { attrs, choose } from "./sheets.styles.ts";
 
   type Props = { open: boolean; onclose: () => void };
@@ -28,15 +29,15 @@
 <Dialog {open} label="Session controls" title="Session controls" {onclose}>
   <div {...attrs(choose.list)}>
     <List variant="inset">
-      {#if !app.isCountUp}
+      {#if !app.traits.countUp}
         {@render control("Add 5 minutes", "Keep going on this task", "add", () => app.addTime(5))}
       {/if}
-      {#if app.mode === "Pomodoro"}
-        {@render control("Skip to break", "Logs the time, earns no points", "skip", app.skip)}
+      {#if app.canSkip}
+        {@render control(skipLabel(), "Logs the time, earns no points", "skip", app.skip)}
       {/if}
       {@render control("Mini view", "Keep the timer on top of other windows", "mini", app.openMini)}
       {@render control(
-        app.isCountUp ? "Finish session" : "End early",
+        app.traits.countUp ? "Finish session" : "End early",
         `Save ${formatDuration(app.elapsed)} and review it`,
         "stop",
         app.endEarly,

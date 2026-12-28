@@ -7,17 +7,11 @@
   import { app } from "../../state/app.svelte.ts";
   import { readShortcut } from "../shell/shortcuts.ts";
   import { useFrameClock } from "../../components/timer/frame-clock.svelte.ts";
-  import {
-    actionLabel,
-    liveFraction,
-    needsFrames,
-    phaseAnnouncement,
-    phaseName,
-  } from "../shell/view.ts";
+  import { actionLabel, liveFraction, needsFrames, phaseAnnouncement } from "../shell/view.ts";
   import LiveStatus from "../../components/feedback/LiveStatus.svelte";
   import { attrs, mini } from "./mini.styles.ts";
 
-  const done = $derived(app.review !== undefined && !app.isActive);
+  const done = $derived(app.isAwaitingReview);
   const tone = $derived(
     done || app.isRunning ? (app.isBreak ? "rest" : "focus") : app.isBreak ? "rest" : "none",
   );
@@ -64,7 +58,7 @@
         tone === "rest" && mini.overlineRest,
       )}
     >
-      {done ? "Session complete" : phaseName()}
+      {app.phaseLabel}
     </span>
     <strong {...attrs(mini.title)}>{title}</strong>
   </div>

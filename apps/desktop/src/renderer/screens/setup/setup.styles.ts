@@ -31,6 +31,9 @@ export const presets = stylex.create({
     transitionProperty: "box-shadow",
     transitionDuration: motion.fast,
   },
+  locked: {
+    opacity: 0.55,
+  },
   chosen: {
     boxShadow: `inset 0 0 0 2px ${colors.accent}, ${shadows.s1}`,
   },
@@ -143,6 +146,9 @@ export const mix = stylex.create({
 export const page = stylex.create({
   notice: {
     marginTop: space.s4,
+  },
+  alert: {
+    marginBottom: space.s3,
   },
 });
 

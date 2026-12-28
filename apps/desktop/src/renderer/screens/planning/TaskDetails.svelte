@@ -13,6 +13,7 @@
   import { common } from "../../components/shared/common.styles.ts";
   import StepToggle from "../../components/toggle/StepToggle.svelte";
   import { app } from "../../state/app.svelte.ts";
+  import { focusStart } from "../session/focus-start.svelte.ts";
   import { router } from "../shell/router.svelte.ts";
   import NameDialog from "./NameDialog.svelte";
   import { attrs, side, steps } from "./planning.styles.ts";
@@ -29,8 +30,7 @@
   const working = $derived(app.isActive && app.task?.id === task?.id);
 
   const focus = (id: Task["id"]): void => {
-    app.startFocus(id);
-    router.go("timer");
+    focusStart.start(id, () => router.go("timer"));
   };
 
   const saveStep = (id: Task["id"], text: string): string | undefined => {
